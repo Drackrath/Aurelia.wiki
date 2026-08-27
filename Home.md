@@ -11,8 +11,10 @@ The repository's own [README](https://github.com/Drackrath/Aurelia#readme) cover
 > Aurelia. Native Linux ports are implemented inconsistently from developer to developer, so
 > not every case can be handled, and the support rate for Linux ports is correspondingly low.
 >
-> If you run into problems with a Linux port and would like Aurelia to support it, write to
-> [datenschutz@ai-krieger.de](mailto:datenschutz@ai-krieger.de).
+> If you run into problems with a Linux port and would like Aurelia to support it, please
+> [open an issue](https://github.com/Drackrath/Aurelia/issues). Support for a title usually
+> requires owning it, so if you want to help with testing, consider
+> [sponsoring the project on GitHub](https://github.com/sponsors/Drackrath).
 
 ## User documentation
 
