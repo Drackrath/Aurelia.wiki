@@ -1,0 +1,268 @@
+# Steam Social Subsystem
+
+The social subsystem covers everything Aurelia does with *people* on Steam: the
+friends roster and their live presence, friend requests, direct messaging, and an
+interactive live-chat session. It is backed by three source files:
+
+| File | Responsibility |
+| --- | --- |
+| `src/steam_client/friends.rs` | Friends roster, persona status, current-game tracking, SteamID resolution, add/remove friend requests, presence announcement |
+| `src/steam_client/chat.rs` | Send direct messages, fetch message history, build a live chat client |
+| `src/web_session.rs` | Authenticated *web* (HTTP) session for `steamcommunity.com` endpoints not reachable over the CM binary protocol |
+
+All three plug into the single shared `SteamClient` connection (`steam-vent`'s
+`Connection`). `friends.rs` and `chat.rs` are `SteamClient` submodules that pull
+the struct and shared imports in via `use super::*` (`src/steam_client/friends.rs:10`,
+`src/steam_client/chat.rs:9`). `web_session.rs` is a standalone module whose
+sessions are minted from the CM connection by `SteamClient::web_session` (which
+lives in `src/steam_client/market.rs:116`, not in the social files themselves).
+
+---
+
+## 1. Purpose & Role
+
+Steam exposes two distinct transports:
+
+- The **CM binary protocol** that `steam-vent` speaks (WebSocket to a Steam
+  Connection Manager). Friends, presence, and chat all flow over this.
+- **HTTP surfaces on `steamcommunity.com`** (market, inventory, wallet, profile
+  XML) that need browser-style cookies. `web_session.rs` covers these.
+
+The friends/chat code maintains a live picture of the user's friends and lets the
+user message them. `web_session.rs` is the bridge to the web-only Steam APIs.
+
+---
+
+## 2. `friends.rs`: Roster, Presence, Resolution, Requests
+
+### Core types
+
+| Type | Location | Purpose |
+| --- | --- | --- |
+| `Friend` | `src/steam_client/friends.rs:45` | One friend: `steam_id`, `relationship`, `persona_name`, `persona_state`, `game_app_id`, `game_name` |
+| `Roster` = `HashMap<u64, Friend>` | `src/steam_client/friends.rs:77` | The roster, keyed by SteamID64 |
+| `ResolvedUser` | `src/steam_client/friends.rs:81` | Result of resolving a search query: `steam_id`, `persona_name`, `profile_url` |
+| `AddedFriend` | `src/steam_client/friends.rs:92` | Result of a friend request: `steam_id`, `persona_name` |
+
+### Key constants
+
+- `RELATIONSHIP_FRIEND = 3` (`:24`): the `EFriendRelationship` value for an
+  accepted friend (0=None, 1=Blocked, 2=RequestRecipient, 3=Friend,
+  4=RequestInitiator, 5=Ignored, 6=IgnoredFriend).
+- `PERSONA_REQUEST_FLAGS = 787` (`:30`): `EClientPersonaStateFlag` bits requested
+  from Steam: Status | PlayerName | Presence | GameExtraInfo | GameDataBlob.
+- `PERSONA_REQUEST_CHUNK = 8` (`:38`) and `PERSONA_DRAIN_IDLE = 500ms` (`:41`):
+  bound persona-data requests so a response burst never overflows steam-vent's
+  16-slot per-kind notification buffer (which would drop updates as `Lagged`).
+
+### How the roster is built
+
+Steam pushes two messages that the module folds into the `Roster`:
+
+- `CMsgClientFriendsList` → `apply_friends_list` (`:226`). A non-incremental
+  message is a full snapshot (roster cleared first). Relationship `0` removes an
+  entry. Any other relationship upserts while preserving known persona fields.
+- `CMsgClientPersonaState` → `apply_persona_state` (`:251`). Fills display name,
+  online status, and current game. An empty incoming name never clobbers a known
+  one. App id `0` clears the in-game fields.
+
+Both are pure functions over `&mut Roster`, covered by unit tests at
+`src/steam_client/friends.rs:555` onward.
+
+A subtlety handled here: Steam pushes the friends list **once, right after logon**,
+before any later `on::<T>()` subscription exists, so it lands in steam-vent's
+internal `rest` buffer. `drain_unprocessed_into` (`:279`) recovers it via
+`connection.take_unprocessed()`, applying friends-list messages *before*
+persona-state ones so a full snapshot can't wipe persona data from the same burst.
+
+### Persona state / presence values
+
+`persona_state` is a raw `EPersonaState`: 0 offline, 1 online, 2 busy, 3 away,
+4 snooze, 5 looking-to-trade, 6 looking-to-play (`:52-54`). Note `7` (invisible)
+is used for *announcing your own* presence, see section 5.
+
+### Roster lifecycle methods (on `SteamClient`)
+
+| Method | Location | Notes |
+| --- | --- | --- |
+| `request_friend_data(ids)` | `:338` | Fire-and-forget `CMsgClientRequestFriendData`. Responses arrive async as persona-state messages |
+| `drain_persona_data(...)` | `:365` | Internal helper that requests persona data in chunks and drains each response burst before the next. Shared by the watcher and the snapshot helper |
+| `run_friends_watcher(roster)` | `:405` | Long-lived: announces presence, recovers the logon burst, then loops on `CMsgClientFriendsList` / `CMsgClientPersonaState` streams, re-requesting persona data whenever the friends list changes. Used by the daemon |
+| `collect_friends(wait)` | `:469` | One-shot bounded snapshot for standalone (non-daemon) CLI use. Best-effort, sorted by persona name (None last) then SteamID64 |
+
+### SteamID resolution
+
+`resolve_steam_id(query)` (`:154`) resolves a free-form identifier **without a
+Steam session**: Steam offers no people-search over CM, so it uses the public
+Steam Community `?xml=1` endpoint (no API key required). Accepts:
+
+- a 17-digit SteamID64 (taken as-is, name looked up best-effort),
+- a profile URL (`steamcommunity.com/profiles/<id>`),
+- a custom/vanity URL (`steamcommunity.com/id/<name>`), or
+- a bare vanity slug.
+
+It distinguishes these with four `LazyLock<Regex>` patterns (`:103-110`), treating
+any 64-bit value ≥ `STEAMID64_INDIVIDUAL_BASE` (`0x0110000100000000`, `:101`) as a
+ready SteamID. Profile XML is fetched by `fetch_community_xml` (`:119`, a `reqwest`
+client with a 10s timeout and `aurelia` user-agent) and the name pulled from the
+`<steamID>` element (CDATA-aware) by `parse_community_name` (`:137`).
+
+### Add / remove friends
+
+| Method | Location | Behaviour |
+| --- | --- | --- |
+| `add_friend(steam_id)` | `:511` | Sends `CMsgClientAddFriend` as a job, waits up to 15s for `CMsgClientAddFriendResponse`. On non-OK `EResult` it raises a friendly message via `add_friend_error` (`:201`), e.g. 15 access denied, 25 list full, 84 rate-limited |
+| `remove_friend(steam_id)` | `:540` | Sends `CMsgClientRemoveFriend`. Also cancels/declines a pending request. Fire-and-forget: Steam sends no ack |
+
+---
+
+## 3. `chat.rs`: Direct Messaging & Live Chat
+
+This file handles the *messaging* half. The live send/receive path wraps the
+**vendored** `steam-vent-chat` `ChatClient` (`vendor/steam-vent-chat`,
+imported at `src/steam_client/chat.rs:10`). History uses the `FriendMessages`
+`GetRecentMessages` service method directly.
+
+### Types
+
+| Type | Location | Fields |
+| --- | --- | --- |
+| `ChatMessage` | `src/steam_client/chat.rs:18` | `sender` (SteamID64), `from_self`, `message`, `timestamp` (unix secs), for the history view |
+| `SentMessage` | `src/steam_client/chat.rs:31` | `server_timestamp`, `modified_message` (the server-stored form, e.g. bbcode applied, if it differs) |
+
+### Methods (on `SteamClient`)
+
+| Method | Location | Notes |
+| --- | --- | --- |
+| `chat_client()` | `:47` | Builds a `ChatClient` over a **clone** of the shared connection (steam-vent multiplexes jobs over one connection, so the clone is cheap). The caller must hold the returned client for the chat session's lifetime because the event stream is type-tied to it |
+| `send_chat_message(target, message)` | `:57` | Validates the target SteamID64, calls `ChatClient::send_message`, returns a `SentMessage` |
+| `recent_chat_messages(target, count)` | `:73` | Sends `CFriendMessages_GetRecentMessages_Request` and maps the response. Steam returns most-recent-first |
+
+A notable detail in `recent_chat_messages`: `FriendMessage` carries only the
+**32-bit account id** of the sender, so the code masks its own SteamID64 to the
+low 32 bits (`me & 0xFFFF_FFFF`, `:82`) and compares to set `from_self`. In a 1:1
+conversation any non-self message is from the friend.
+
+### Interactive live session
+
+The interactive `aurelia chat open <steamid>` flow is driven from
+`cmd_chat_open` in `src/main.rs:1982`, not from `chat.rs` itself. It:
+
+1. announces presence so Steam delivers incoming messages
+   (`announce_configured_presence`),
+2. builds the `ChatClient` via `chat_client()` and calls `chat.listen()` for the
+   live event stream (`src/main.rs:1992-1993`),
+3. `select!`s between incoming `ChatEvent`s (rendered by `render_chat_event`,
+   `src/main.rs:1930`) and lines read from stdin, which are sent via
+   `send_chat_message` (`src/main.rs:2020`).
+
+The session ends on stdin EOF or when the notification stream closes. It runs
+naturally over the daemon's shared, already-online connection.
+
+---
+
+## 4. `web_session.rs`: Authenticated Web Endpoints
+
+The Steam Community Market, inventory, and wallet are HTTP surfaces on
+`steamcommunity.com`, **not** the CM binary protocol. They authenticate with
+browser cookies, chiefly `steamLoginSecure`. `web_session.rs` holds those cookies
+plus a `reqwest` client.
+
+### `WebSession` (`src/web_session.rs:21`)
+
+| Field | Purpose |
+| --- | --- |
+| `http` | `reqwest::Client` (20s timeout, `aurelia` UA, **redirects disabled**) |
+| `steam_id` | SteamID64 this session is authenticated as |
+| `sessionid` | The `sessionid` CSRF token (a client-generated 24-hex value, which Steam only checks matches the form field on POSTs) |
+| `cookie` | Pre-rendered `Cookie:` header value |
+
+Cookies are hand-set on a `Cookie:` header rather than via reqwest's cookie store,
+so no extra crate feature is needed.
+
+### Construction & tokens
+
+`WebSession::new(steam_id, web_access_token, country)` (`:35`) builds the cookie
+string. The key cookie is:
+
+```
+steamLoginSecure = urlencode("<steamid64>||<access_token>")   // "|" → %7C
+sessionid        = <random 24-hex>
+steamCountry     = <country>   // optional; some market endpoints use it for wallet currency
+```
+
+The `web_access_token` is a short-lived, **web-scoped** access token minted off the
+CM session by `SteamClient::web_session` (`src/steam_client/market.rs:116`), which
+exchanges the connection's refresh token via
+`Authentication.GenerateAccessTokenForApp`, reusing the one shared connection, no
+extra logon.
+
+### Methods & error mapping
+
+| Item | Location | Notes |
+| --- | --- | --- |
+| `steam_id()` | `:65` | Authenticated SteamID64 |
+| `sessionid()` | `:70` | CSRF token, echoed in POST bodies for write actions |
+| `get_text(url)` | `:77` | Authenticated GET returning body text. Runs through `read_checked` |
+| `read_checked(resp)` | `:90` | Maps failures: 429 → rate-limit, 401/403 → session rejected (`aurelia login --reconnect`), redirect to `eligibilitycheck` → Market not yet available, redirect to `/login` → session rejected |
+| `ECON_IMAGE_BASE` | `:15` | CDN base for economy item icons (relative `icon_url` values) |
+
+Redirects are disabled deliberately: an unauthenticated request bounces to the
+login page, so a 30x is treated as a definitive "session rejected" signal rather
+than a confusing redirect loop or a login-page body parsed as data.
+
+---
+
+## 5. Presence Configuration (defaults to invisible)
+
+Aurelia logs on with a refresh token, which makes the CM session **offline** by
+default. Steam then withholds friend persona state *and* incoming chat until the
+client declares a persona. The social subsystem therefore announces a persona on
+startup.
+
+| Method | Location | Behaviour |
+| --- | --- | --- |
+| `announce_persona(persona_state)` | `src/steam_client/friends.rs:308` | Sends `CMsgClientChangeStatus` with `need_persona_response=true` so Steam pushes friends' persona state in reply. `persona_state` is a raw `EPersonaState` |
+| `announce_configured_presence()` | `:327` | Reads `LauncherConfig::chat_presence`, falls back to **invisible (7)** if config can't be read |
+
+The configured presence comes from `ChatPresence` in `src/config.rs:60`:
+
+| Variant | `persona_state()` (`src/config.rs:68`) |
+| --- | --- |
+| `Offline` (**default**) | `7` (invisible) |
+| `Online` | `1` |
+
+`ChatPresence` derives `Default` → `Offline`, and `LauncherConfig.chat_presence`
+is `#[serde(default)]` (`src/config.rs:81`), so an unset config yields invisible.
+Both `run_friends_watcher` and the standalone `collect_friends`/`cmd_chat_open`
+call `announce_configured_presence` so presence is announced whether running under
+the daemon or standalone.
+
+---
+
+## 6. Key Types, Functions & Cross-Module Interactions
+
+### Cross-module map
+
+| Caller | Calls | Where |
+| --- | --- | --- |
+| `src/daemon/mod.rs` | `run_friends_watcher(roster)` | `:206`. The daemon owns the shared `Arc<RwLock<Roster>>` (`:68`, `:128`) and imports `Friend`, `Roster`, `SteamClient` (`:29`) |
+| `src/main.rs` `cmd_chat_open` | `chat_client()`, `chat.listen()`, `send_chat_message`, `announce_configured_presence` | `src/main.rs:1982-2041` |
+| `src/main.rs` | `send_chat_message`, `recent_chat_messages` | `src/main.rs:1894`, `:1911` |
+| `friends.rs::announce_configured_presence` | `crate::config::load_launcher_config` → `ChatPresence::persona_state` | `src/steam_client/friends.rs:328`, `src/config.rs:68` |
+| `market.rs::web_session` | `WebSession::new` | `src/steam_client/market.rs:139` → `src/web_session.rs:35` |
+| `web_session.rs` consumers (market/inventory/wallet in `market.rs`) | `WebSession::get_text`, `sessionid` | `src/web_session.rs:77`, `:70` |
+
+### Shared infrastructure
+
+- **Single connection**: every method here pulls `self.connection` (a steam-vent
+  `Connection`) from the parent `SteamClient`. Chat and the watcher clone it
+  because the cheap clone shares the live session and the event/notification
+  streams are tied to a live `Connection` value's lifetime.
+- **External crates**: `steam-vent` + `steam-vent-proto` (CM protocol),
+  **vendored** `steam-vent-chat` (live chat), `steamid_ng` (SteamID validation),
+  `regex` (URL/XML parsing), `reqwest` (Community XML in `friends.rs` and all of
+  `web_session.rs`).
+- **Two HTTP paths exist independently**: `friends.rs::fetch_community_xml` builds
+  its own throwaway `reqwest` client for *unauthenticated* profile XML, whereas
+  `WebSession` is the *authenticated* web client. They do not share state.
