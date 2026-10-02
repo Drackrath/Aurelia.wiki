@@ -116,7 +116,7 @@ A bare `aurelia` (no subcommand) prints an ASCII banner + full long help
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `play <app_id>` | `-p/--proton <runner>`, `-w/--windows`, `--native-engine`, `--steam`, `--noupdate` | `cmd_play` `src/main.rs:2725` |
+| `play <app_id>` | `-p/--proton <runner>`, `-w/--windows`, `-n/--native-engine`, `-u/--umu`, `-x/--script`, `-X/--no-script`, `-s/--steam`, `-N/--no-update` (alias `--noupdate`) | `cmd_play` `src/main.rs:2725` |
 | `stop [app_id]` | `--force` | `cmd_stop` `src/main.rs:2853` |
 | `running` | | `cmd_running` `src/main.rs:2832` |
 
@@ -145,8 +145,12 @@ Handlers `cmd_workshop_*` `src/main.rs:4316`–4710.
 
 ### Friends & chat
 
-`friends` (default `list`), `friends search|add <query>`, `friends remove <steamid>`
-(`FriendsCommand` `src/main.rs:414`, handlers 1789–1880).
+`friends` (default `list`), `friends search|add <user>`, `friends remove <steamid>`
+(`FriendsCommand` `src/main.rs:414`, handlers 1789–1880). Since v0.1.38, `friends search` is
+an alias of the top-level `user <user>` command (`cmd_user`, `src/commands/social.rs`), and
+`wishlist [user]` / `wishlist add|remove <app_id>` live in `src/commands/store.rs`. User
+arguments are resolved over the CM by `resolve_user_ident` (`src/commands/common.rs`) via
+`steam_client::ident`.
 `chat send <steamid> <message...>`, `chat history <steamid>` (`--count`),
 `chat open <steamid>` (interactive) (`ChatCommand` `src/main.rs:453`, handlers
 1892–2052).
@@ -164,7 +168,8 @@ login-free (call `aurelia::steam_client::market_*` directly).
 | `config show` | | `cmd_config_show` `src/main.rs:3650` |
 | `config protons` | | `cmd_config_protons` `src/main.rs:3713` |
 | `config presence [online\|offline]` | | `cmd_config_presence` `src/main.rs:3660` |
-| `config language [lang]` | | `cmd_config_language` `src/main.rs:3688` |
+| `config language [lang]` (alias `lang`) | | `cmd_config_language` `src/main.rs:3688` |
+| `config country [cc]` (alias `cc`) | | `cmd_config_country` `src/commands/config.rs` (v0.1.37-2) |
 | `config game <app_id>` | `--proton`, `--clear-proton`, `--platform`, `--native-engine`, `--no-native-engine` | `cmd_config_game` `src/main.rs:3757` |
 
 `config game` persists **per-game launch settings** (forced Proton version, platform
@@ -232,8 +237,11 @@ mask the password, as forwarding would echo it), plus `kill` and `daemon stop|li
 maps every variant to its `cmd_*` handler, threading `json` through. Error/exit-code
 handling is centralized:
 
-- `run_and_report` (`src/main.rs:855`) → 0 on `Ok`, else prints the error as a JSON
-  line (`{"error": ...}`) or `Error: ...` and returns 1.
+- `run_and_report` (`src/main.rs:855`) → 0 on `Ok`. Otherwise it classifies the error
+  chain with `core::error::classify` and prints it as a JSON line
+  (`{"error", "type", "hint"?, "retry_after_seconds"?}`) or `Error: ...`, then returns
+  `ErrorKind::exit_code()`: 75 for `rate_limited`, 77 for `auth_required`, 1 otherwise
+  (since v0.1.37-2, see [Exit codes](Usage-Exit-Codes-and-Logging)).
 - `run_argv(argv)` (`src/main.rs:831`) is the **daemon's** entry point for a forwarded
   command. It re-parses argv and routes `--help`/`--version` to exit 0, parse errors
   to exit 2.
@@ -299,7 +307,9 @@ Which subsystem each command path reaches (file paths are repo-relative):
 | `stop`/`running` | `aurelia::running` (`src/running.rs`) |
 | `cloud …` | `aurelia::cloud_sync` (`src/cloud_sync.rs`), `SteamClient` |
 | `workshop …` | `SteamClient` workshop methods, depot browser |
-| `friends`/`chat` | `SteamClient` + `aurelia::steam_client::resolve_steam_id` |
+| `friends`/`chat`/`user`/`wishlist` | `SteamClient` (`steam_client::ident`, `profile`, `wishlist`, friends roster). The Community `?xml=1` lookup (`resolve_steam_id`) was removed in v0.1.38 |
+| `price`/`search`/`deals`/`similar`/`players`/`events` | `SteamClient` `StoreBrowse` / `StoreQuery` / player-count / marketing-message RPCs (`steam_client::storequery`, `players`, `events`), handlers in `src/commands/store.rs` |
+| `news`/`reviews` | `aurelia::web::discovery` (public web endpoints, no session) |
 | `market …` | `aurelia::steam_client::market_*` (login-free) |
 | `proton …` | `aurelia::proton` (`src/proton.rs`) |
 | `luxtorpeda …` | `aurelia::luxtorpeda` (`src/luxtorpeda.rs`) + `aurelia::config` (toggle) |
@@ -320,7 +330,7 @@ This is the section to plan **`umu-launcher`** integration against.
 ### Where launch is wired
 
 ```
-play <app_id> [--proton R] [--windows] [--native-engine] [--steam] [--noupdate]
+play <app_id> [--proton R] [--windows] [--native-engine] [--steam] [--no-update]
   → cmd_play                          src/main.rs:2725
       → authed_client() / find_game()
       → (pre-launch update; mandatory for Family-Shared)   src/main.rs:2759
@@ -366,9 +376,9 @@ already receives `proton_path`, `force_native_engine`, `steam_enabled`,
 |---|---|---|
 | `-p/--proton <R>` | `proton` | Force a specific Proton/Wine runner (Linux only, implies Windows target). Highest precedence in runner resolution |
 | `-w/--windows` | `windows` | Run the Windows exe directly, **no** Proton/Wine layer. Rejected on Linux (`src/main.rs:2741`) and always implied on Windows |
-| `--native-engine` | `native_engine` | Route through the luxtorpeda native-engine plugin. **Linux-only** (rejected otherwise, `src/main.rs:2734`). `conflicts_with` `--proton`/`--windows` (`src/main.rs:141`) |
-| `--steam` | `steam` | Bridge to the host Steam client (started silently if absent) so Steamworks online features work. **Forced on for Family-Shared games** (`steam_enabled \|\| !app.is_owned`, `src/steam_client/launch.rs:20`) |
-| `--noupdate` | `noupdate` | Skip the pre-launch update check. **Ignored for Family-Shared games** (update is mandatory, `src/main.rs:2754`) |
+| `-n/--native-engine` | `native_engine` | Route through the luxtorpeda native-engine plugin. **Linux-only** (rejected otherwise, `src/main.rs:2734`). `conflicts_with` `--proton`/`--windows` (`src/main.rs:141`) |
+| `-s/--steam` | `steam` | Bridge to the host Steam client (started silently if absent) so Steamworks online features work. **Forced on for Family-Shared games** (`steam_enabled \|\| !app.is_owned`, `src/steam_client/launch.rs:20`) |
+| `-N/--no-update` (alias `--noupdate`) | `no_update` | Skip the pre-launch update check. **Ignored for Family-Shared games** (update is mandatory, `src/main.rs:2754`) |
 
 ### Runner / Proton resolution order (`cmd_play`, `src/main.rs:2794-2806`)
 

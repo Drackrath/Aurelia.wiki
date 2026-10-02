@@ -41,10 +41,10 @@ aurelia workshop browse <APP_ID> [-s <TEXT>] [--sort <ORDER>] [--count <N>] [--c
 | Option | Description |
 | --- | --- |
 | `-s, --search <TEXT>` | Free-text match on title/description. |
-| `--sort <ORDER>` | Result ordering: `trend` (default), `popular`, `recent`, `updated`, `subscriptions`, `text`. Use `text` with `--search` for best relevance. |
-| `--count <N>` | Results per page, 1–100 (default 20). |
-| `--cursor <C>` | Pagination cursor. Pass a previous page's `next_cursor`. `*` is the first page (default). |
-| `--tag <TAG>` | Restrict to items carrying this tag (repeatable, all must match). |
+| `-o, --sort <ORDER>` | Result ordering: `trend` (default), `popular`, `recent`, `updated`, `subscriptions`, `text`. Use `text` with `--search` for best relevance. |
+| `-n, --count <N>` | Results per page, 1–100 (default 20). |
+| `-c, --cursor <C>` | Pagination cursor. Pass a previous page's `next_cursor`. `*` is the first page (default). |
+| `-t, --tag <TAG>` | Restrict to items carrying this tag (repeatable, all must match). |
 
 The text view is an `ID / SIZE / TITLE` table, followed by the match total and, when more
 results remain, the `--cursor` value to pass for the next page. The `--json` output is
@@ -110,7 +110,7 @@ aurelia workshop install <ID>... [--no-recurse] [--json]
 
 | Option | Description |
 | --- | --- |
-| `--no-recurse` | Install only the given ids. Don't expand a collection to its members. |
+| `-R, --no-recurse` | Install only the given ids. Don't expand a collection to its members. |
 
 The per-item `--json` result line is
 `{ "event": "result", "id", "app_id", "status": "installed" }`. Installing a collection id
@@ -134,7 +134,7 @@ aurelia workshop uninstall <ID>... [--no-recurse] [--json]
 
 | Option | Description |
 | --- | --- |
-| `--no-recurse` | Uninstall only the given ids. Don't expand a collection to its members. |
+| `-R, --no-recurse` | Uninstall only the given ids. Don't expand a collection to its members. |
 
 The `--json` output is `{ "uninstalled": [<id>...] }`.
 
@@ -156,8 +156,8 @@ aurelia workshop unsubscribe <ID>... [--no-recurse] [--json]
 
 | Option | Description |
 | --- | --- |
-| `--install` | (`subscribe` only) Download the content after subscribing. |
-| `--no-recurse` | Act on the given ids only. Don't expand a collection to its members. |
+| `-i, --install` | (`subscribe` only) Download the content after subscribing. |
+| `-R, --no-recurse` | Act on the given ids only. Don't expand a collection to its members. |
 
 `subscribe` `--json`: `{ "subscribed": [<id>...], "installed": <bool> }`.
 `unsubscribe` `--json`: `{ "unsubscribed": [<id>...] }`.
@@ -214,8 +214,8 @@ aurelia workshop comments <ID> [--count <N>] [--start <N>] [--json]
 
 | Option | Description |
 | --- | --- |
-| `--count <N>` | How many comments to fetch, 1–100 (default 20). |
-| `--start <N>` | Index of the first comment to fetch, for paging (default 0). |
+| `-n, --count <N>` | How many comments to fetch, 1–100 (default 20). |
+| `-s, --start <N>` | Index of the first comment to fetch, for paging (default 0). |
 
 The text view prints each comment's timestamp, author SteamID, upvote count, and body. The
 `--json` output is `{ "id", "comments": [{ "id", "author", "timestamp", "text", "upvotes"

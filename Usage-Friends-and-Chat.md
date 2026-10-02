@@ -2,9 +2,10 @@
 
 > Part of the **[Usage reference](Usage)**. · ← Previous: [Steam Workshop](Usage-Steam-Workshop) · Next: [Inventory, wallet & market](Usage-Inventory-Wallet-and-Market) →
 
-Manage your Steam friends and exchange direct (friend-to-friend) messages. These commands
-require an active session, **except** [`friends search`](#friends-search), which only reads
-public profile data and needs no login.
+Manage your Steam friends, look up profiles and wishlists, and exchange direct
+(friend-to-friend) messages. All of these commands require an active session. Since v0.1.38,
+user lookups go over the Steam connection and no longer read the public Community `?xml=1`
+profile pages.
 
 To receive friend data and incoming messages, the session must announce a Steam
 **presence**. Steam treats a refresh-token logon as *offline* and withholds friend persona
@@ -15,6 +16,21 @@ you appear offline to friends but still sync your friends list and receive messa
 it with [`config presence`](Usage-Configuration#config-presence).
 
 A `<STEAMID>` below is a friend's **SteamID64**, the 17-digit id shown by [`friends`](#friends).
+
+### User identifiers
+
+[`user`](#user), [`wishlist`](#wishlist), [`friends search`](#friends-search) and
+[`friends add`](#friends-add--remove) take a `<USER>` that may be any of:
+
+- a 17-digit **SteamID64** (`7656…`; a shorter number is rejected),
+- a **profile URL** (`https://steamcommunity.com/profiles/<id>`),
+- `me`, the logged-in account, or
+- a **friend's display name**. An exact (case-insensitive) match wins, otherwise a unique
+  prefix. Several matches are an error that lists them. Non-friends need a SteamID64 or
+  profile URL.
+
+**Custom (vanity) URLs** (`steamcommunity.com/id/<name>`) are **not** accepted any more: the
+Steam connection cannot resolve them. Pass the SteamID64 or the `/profiles/` URL instead.
 
 ## `friends`
 
@@ -42,34 +58,79 @@ aurelia friends --json
 
 `aurelia friends` is shorthand for `aurelia friends list`.
 
-## `friends search`
+## `user`
 
-Resolve a Steam account to its **SteamID64** from a flexible identifier. **No login
-required**: it reads the public Steam Community profile data (`?xml=1`), so it works as a
-standalone lookup. Steam exposes no free-text people search over the protocol, so this
-resolves a specific identifier rather than searching by display name.
+Show a Steam user's profile, as Steam reports it over the CM connection (no web requests).
 
 ```text
-aurelia friends search <QUERY> [--json]
+aurelia user <USER> [--json]
 ```
 
-`<QUERY>` may be any of:
-
-- a 17-digit **SteamID64** (validated and echoed back, with the name looked up),
-- a **profile URL** (`https://steamcommunity.com/profiles/<id>`),
-- a **custom (vanity) URL** (`https://steamcommunity.com/id/<name>`), or
-- a bare **vanity name** (the custom-URL slug).
-
-The text view prints the SteamID, display name, and profile URL. The `--json` output is
-`{ "steam_id", "persona_name", "profile_url" }` (`persona_name` is `null` if the profile
-hides it). Feed the resulting SteamID to [`friends add`](#friends-add--remove) or the
-[`chat`](#chat-send) commands. Resolution fails with a clear error if no such profile or
-custom URL exists.
+`<USER>` is any [user identifier](#user-identifiers). The text view prints the display name
+and SteamID64, profile URL, avatar URL, privacy (`public`, `friends-only` or `private`, plus
+`limited account`), and, when Steam shares them, the real name, location, account creation
+date, online status, current game, last-seen date, headline, profile summary and any community
+ban. Private profiles show less. The `--json` output is the full profile object:
+`{ "steam_id", "persona_name", "profile_url", "avatar_url", "visibility", "privacy_state",
+"is_public", "is_limited", "ban_expires", "created", "real_name", "location", "headline",
+"summary", "persona_state", "game_app_id", "game_name", "last_logoff", "sources" }`.
 
 ```bash
-aurelia friends search gabelogannewell
-aurelia friends search https://steamcommunity.com/id/gabelogannewell
-aurelia friends search 76561197960287930 --json
+aurelia user me
+aurelia user 76561197960287930 --json
+aurelia user "AI Jungle Wulf"          # a friend, by display name
+```
+
+## `friends search`
+
+Same as [`user`](#user): shows a user by [identifier](#user-identifiers), with the same
+output. Kept so existing scripts keep working. Steam exposes no free-text people search, so
+this resolves one specific user rather than searching.
+
+```text
+aurelia friends search <USER> [--json]
+```
+
+```bash
+aurelia friends search 76561197960287930
+aurelia friends search https://steamcommunity.com/profiles/76561197960287930
+```
+
+## `wishlist`
+
+Show your wishlist, or a friend's, with store prices. Add or remove items on your own.
+
+```text
+aurelia wishlist [<USER>] [-n <N>] [-o <OFFSET>] [-c <CC>] [-l <LANG>] [--json]
+aurelia wishlist add <APP_ID> [--json]
+aurelia wishlist remove <APP_ID> [--json]
+```
+
+| Option | Description |
+| --- | --- |
+| `<USER>` | Whose wishlist to show (a [user identifier](#user-identifiers)). Defaults to yours. |
+| `-n, --count <N>` | Maximum items to show (default 50). |
+| `-o, --offset <N>` | Skip this many items first, for paging (default 0). |
+| `-c, --country <CC>` (alias `--cc`) | Price region. Defaults to [`config country`](Usage-Configuration#config-country), then the system locale, then `US`. |
+| `-l, --lang <LANG>` (alias `--language`) | Language for names. |
+
+The table shows `#` (your wishlist rank), `APPID`, `PRICE`, `DISCOUNT`, `ADDED` and `NAME`,
+with prices from one batched store lookup. A wishlisted app that is no longer on the store
+reads `(not on the store)`. Steam only lets you read **friends'** wishlists: anyone else's
+fails with a privacy error (`"type": "privacy_restricted"`), and so does a friend's wishlist
+that is private or empty. The `--json` output is `{ "steam_id", "total", "offset", "items" }`,
+where each item has the same fields as a [`search`](Usage-Store-and-Discovery#search) row
+plus `priority`, `date_added` and `date_added_date`.
+
+`wishlist add` and `wishlist remove` change **your own** wishlist and report the new item
+count. Their `--json` output is `{ "app_id", "status": "added"|"removed", "wishlist_count" }`.
+
+```bash
+aurelia wishlist                         # yours, first 50 items
+aurelia wishlist -n 20 -o 20             # items 21-40
+aurelia wishlist "AI Jungle Wulf"        # a friend's
+aurelia wishlist add 1245620
+aurelia wishlist remove 1245620
 ```
 
 ## `friends add` / `remove`
@@ -78,13 +139,12 @@ Send a friend request, or remove a friend / cancel a pending request. Both requi
 session.
 
 ```text
-aurelia friends add <QUERY> [--json]
+aurelia friends add <USER> [--json]
 aurelia friends remove <STEAMID> [--json]
 ```
 
-`add` accepts the **same flexible `<QUERY>`** as [`friends search`](#friends-search) (a
-SteamID64, profile URL, custom URL, or vanity name). It is resolved to a SteamID and a
-request is sent. Aurelia waits for Steam's confirmation and reports the target (and its name,
+`add` accepts any [user identifier](#user-identifiers) except custom (vanity) URLs. It is
+resolved to a SteamID and a request is sent. Aurelia waits for Steam's confirmation and reports the target (and its name,
 when Steam returns one). A non-OK result is surfaced as a clear error (e.g. friend-list full,
 rate-limited, or access denied). The `--json` output is
 `{ "steam_id", "persona_name", "status": "request_sent" }`.
@@ -96,7 +156,7 @@ so it reports success once the message is sent. The `--json` output is
 
 ```bash
 aurelia friends add 76561197960287930
-aurelia friends add https://steamcommunity.com/id/someone   # resolve, then request
+aurelia friends add https://steamcommunity.com/profiles/76561197960287930
 aurelia friends remove 76561197960287930
 ```
 
@@ -125,12 +185,12 @@ aurelia chat send 76561198042323314 "ggwp" --json
 Show recent messages exchanged with a friend, most recent first.
 
 ```text
-aurelia chat history <STEAMID> [--count <N>] [--json]
+aurelia chat history <STEAMID> [-n <N>] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--count <N>` | How many recent messages to fetch (default 20). |
+| `-n, --count <N>` | How many recent messages to fetch (default 20). |
 
 The text view prints `[<timestamp>]  me/them: <text>`. The `--json` output is an array of
 `{ "sender", "from_self", "message", "timestamp" }` (`sender` a SteamID64, `timestamp` a

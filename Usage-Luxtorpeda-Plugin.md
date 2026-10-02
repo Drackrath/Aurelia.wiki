@@ -15,7 +15,7 @@ un-pinned game launches.
 ```text
 aurelia luxtorpeda enable | disable
 aurelia luxtorpeda install | update
-aurelia luxtorpeda path [<DIR>] [--clear]
+aurelia luxtorpeda path [<DIR>] [-c|--clear]
 aurelia luxtorpeda status [--json]
 aurelia luxtorpeda uninstall [--json]
 ```

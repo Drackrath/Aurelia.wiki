@@ -137,6 +137,9 @@ Or upload the files manually under **Releases → Draft a new release** on GitHu
   (x86_64 and arm64) and attaches it to the release, using the `[package.metadata.deb]`
   block in `Cargo.toml`. To build one locally, `cargo deb` emits a `.deb` under
   `target/debian/`.
+- **Nix flake**: `flake.nix` builds from this repository. Since v0.1.37-2 its `buildInputs`
+  include `dbus`, which the OS-keyring session storage needs on Linux. Add new native
+  dependencies there too when a crate starts linking against a system library.
 - **Direct source install**: users with a Rust toolchain can skip releases entirely with
   `cargo install --git https://github.com/Drackrath/Aurelia.git --tag v0.1.1 --locked`.
 
@@ -154,6 +157,33 @@ here):
 
 ---
 
+## 7. Update the AUR packages
+
+After the GitHub release exists, publish it to the AUR packages `aurelia` (built from source)
+and `aurelia-bin` (prebuilt binary) with
+[`scripts/aur-push.sh`](https://github.com/Drackrath/Aurelia/blob/main/scripts/aur-push.sh).
+It needs `git`, `curl`, `makepkg` and `updpkgsums` (an Arch system), and SSH push access to
+the AUR.
+
+```bash
+scripts/aur-push.sh --dry-run        # update PKGBUILD/.SRCINFO for the latest release, show the diff, push nothing
+scripts/aur-push.sh                  # same, then commit "Update to X.Y.Z" and push both packages
+scripts/aur-push.sh 0.1.38           # a specific version instead of the latest release
+scripts/aur-push.sh -p aurelia-bin   # only this package (repeatable)
+```
+
+For each package the script clones (or fast-forwards) the AUR repo under
+`~/.cache/aurelia-aur` (`AUR_WORKDIR`), sets `pkgver` and `pkgrel=1`, refreshes the
+checksums with `updpkgsums`, and regenerates `.SRCINFO`. A package already at the target
+version is skipped. It refuses a dirty checkout or one that has diverged from the AUR, so
+local commits are never overwritten. Set `GH_TOKEN` to raise the GitHub API limit when it
+looks up the latest release, and `AUR_HOST` to use a different remote.
+
+> The script only accepts plain `X.Y.Z` versions. A tag like `v0.1.37-2` is rejected as a
+> `bad version`, so a hotfix tag has to be published to the AUR by hand.
+
+---
+
 ## Release checklist
 
 - [ ] `version` bumped in `Cargo.toml`, `Cargo.lock` refreshed and committed
@@ -163,3 +193,5 @@ here):
 - [ ] `git tag vX.Y.Z` pushed
 - [ ] GitHub release created with all assets attached
 - [ ] (If bundling) Heroic `RELEASE_TAGS` / `downloadAurelia()` updated to the new tag
+- [ ] AUR packages updated with `scripts/aur-push.sh` (§7)
+- [ ] `aurelia --version` of the release build matches the tag

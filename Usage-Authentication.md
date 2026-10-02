@@ -7,10 +7,10 @@
 Authenticate with Steam and persist the session.
 
 ```text
-aurelia login [-u <USERNAME>] [-p <PASSWORD>] [-g <GUARD_CODE>] [--code] [--qr] [--openid]
-aurelia login --web-token [JSON]   # store a browser web token (web-only access)
-aurelia login --health      # report session status (no login)
-aurelia login --reconnect   # rebuild the daemon's shared session
+aurelia login [-u <USERNAME>] [-p <PASSWORD>] [-g <GUARD_CODE>] [-c] [-q] [-o]
+aurelia login -w [JSON]   # --web-token: store a browser web token (web-only access)
+aurelia login -H          # --health: report session status (no login)
+aurelia login -r          # --reconnect: rebuild the daemon's shared session
 ```
 
 | Option | Description |
@@ -18,12 +18,16 @@ aurelia login --reconnect   # rebuild the daemon's shared session
 | `-u, --username <USERNAME>` | Steam account name. Prompted if omitted. |
 | `-p, --password <PASSWORD>` | Account password. Prompted securely if omitted. |
 | `-g, --guard <GUARD_CODE>` | Steam Guard code (email or mobile authenticator), supplied up front. |
-| `--code` (alias `--pin`) | Enter the Steam Guard code **interactively** when prompted, instead of approving in the Steam Mobile app. Conflicts with `-g`. |
-| `--qr` | Log in by **scanning a QR code** with the Steam Mobile app (no username/password needed). Conflicts with the credential options. |
-| `--openid` | Verify your identity **in the browser on the official Steam sign-in page** (OpenID). Identity-only, see below. Conflicts with the credential options. |
-| `--web-token [JSON]` | Store a **browser web token** enabling the web-surface commands (inventory, wallet, market listings) without a client login. Pass the `clientjstoken` JSON as the value, or omit it to be prompted. See [Web-only access](#web-only-access---web-token). Conflicts with the other login options. |
-| `--health` | Report current session status **without logging in** (see below). Conflicts with all login options. |
-| `--reconnect` | Rebuild the [daemon's](Usage-Session-Daemon#daemon) shared session from the stored token. Conflicts with all login options. |
+| `-c, --code` (alias `--pin`) | Enter the Steam Guard code **interactively** when prompted, instead of approving in the Steam Mobile app. Conflicts with `-g`. |
+| `-q, --qr` | Log in by **scanning a QR code** with the Steam Mobile app (no username/password needed). Conflicts with the credential options. |
+| `-o, --openid` | Verify your identity **in the browser on the official Steam sign-in page** (OpenID). Identity-only, see below. Conflicts with the credential options. |
+| `-w, --web-token [JSON]` | Store a **browser web token** enabling the web-surface commands (inventory, wallet, market listings) without a client login. Pass the `clientjstoken` JSON as the value, or omit it to be prompted. See [Web-only access](#web-only-access---web-token). Conflicts with the other login options. |
+| `-H, --health` | Report current session status **without logging in** (see below). Conflicts with all login options. |
+| `-r, --reconnect` | Rebuild the [daemon's](Usage-Session-Daemon#daemon) shared session from the stored token. Conflicts with all login options. |
+
+If you are already logged in and run `login` without `-u`, Aurelia warns on stderr before
+the username prompt: `Warning: already logged in as <name> — logging in again replaces that
+session.` Logging in again replaces the stored session.
 
 There are three ways to authenticate (plus a browser-based identity check):
 
@@ -169,7 +173,9 @@ NDJSON lines on stdout/stdin:
   `{"openid_verified":true,"steam_id":…,"matches_stored_session":true|false|null,"logged_in":false}`:
   `logged_in` is always `false` because the OpenID flow verifies identity without creating a
   session (`matches_stored_session` is `null` when no session is stored). Failures always end
-  with `{"error":"…"}` (non-zero exit).
+  with `{"error":"…","type":"…"}` and a non-zero exit (see
+  [Exit codes](Usage-Exit-Codes-and-Logging)). Invalid credentials and a missing Guard code
+  are `auth_required` (exit 77), and Steam's login throttling is `rate_limited` (exit 75).
 
 The complete NDJSON event sequence a driver may observe, in order:
 
@@ -184,10 +190,36 @@ The complete NDJSON event sequence a driver may observe, in order:
 | `{"logged_in":true,"account":"<name>"}` | Terminal: success (password/QR). | Done. The session is persisted. |
 | `{"openid_verified":true,"steam_id":…,"logged_in":false}` | Terminal: success (`--openid`). | Identity verified. **No session was created**. |
 | `{"web_token_saved":true,"steam_id":…,"expires_at":…,"logged_in":…}` | Terminal: success (`--web-token`). | Web commands now work until `expires_at`. `logged_in` reflects whether a full client session also exists. |
-| `{"error":"…"}` | Terminal: failure (non-zero exit). | Surface the error. |
+| `{"error":"…","type":"…"}` | Terminal: failure (non-zero exit). | Surface the error. Branch on `type` (e.g. wait on `rate_limited`). |
 
 In `--json` mode the username/password must be provided up front (no interactive prompt), and
 only the Guard code is exchanged over stdin.
+
+### Session storage
+
+The session lives in `session.json` in the [config directory](Usage-Files-and-Locations).
+Since v0.1.37, it is encrypted automatically, with no password and no prompt:
+
+- On the first successful login, Aurelia creates a random key and stores it in the **OS
+  keyring** (Secret Service on Linux, Credential Manager on Windows, Keychain on macOS) under
+  service `aurelia`, account `session-key`. `session.json` is then written as a
+  ChaCha20-Poly1305 envelope keyed by it.
+- The CLI and the [session daemon](Usage-Session-Daemon) both read the key from the keyring
+  themselves, so nothing has to be passed between them.
+- On Linux the keyring is reached over D-Bus (Secret Service), so a D-Bus session and a
+  Secret Service provider (GNOME Keyring, KWallet, KeePassXC, …) must be running. The Nix
+  flake ships `dbus` for this since v0.1.37-2.
+- Without a reachable keyring (e.g. a headless box with no Secret Service), the session stays
+  **plaintext** with owner-only file permissions, and a warning is logged. Set
+  `AURELIA_DISABLE_KEYRING=1` to choose this on purpose.
+- The envelope keeps the account's display name in plaintext, so the "already logged in"
+  warning works without touching the keyring.
+- If the keyring entry is lost, the session can't be decrypted. Run `aurelia login` again.
+
+> **Upgrading from v0.1.36:** the old password-based encryption (`config session-password`
+> and `AURELIA_SESSION_PASSWORD`) is gone. A `session.json` encrypted with a session password
+> can't be read any more. Aurelia tells you to run `aurelia login` again, which re-keys it to
+> the OS keyring.
 
 ## `logout`
 

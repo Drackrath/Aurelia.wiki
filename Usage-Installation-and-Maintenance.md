@@ -15,13 +15,18 @@ aurelia install <APP_ID> [-p <windows|linux>] [--library <PATH>] [--dry-run] [--
 | Option | Description |
 | --- | --- |
 | `-p, --platform <windows\|linux>` | Depot platform to install. Auto-detected if omitted. |
-| `--library <PATH>` | Steam library folder (drive/location) to install into: a library root containing a `steamapps` directory, as listed by [`aurelia libraries`](#libraries). Defaults to the configured `steam_library_path`. |
-| `--dry-run` | Don't install. Just report the estimated download and on-disk size. |
-| `--restart-steam` | When installing a DLC, stop the Steam client and restart it afterward so the running client picks up the change (Windows). Without it, it only warns. |
+| `-l, --library <PATH>` | Steam library folder (drive/location) to install into: a library root containing a `steamapps` directory, as listed by [`aurelia libraries`](#libraries). Defaults to the configured `steam_library_path`. |
+| `-d, --dry-run` | Don't install. Just report the estimated download and on-disk size. |
+| `-r, --restart-steam` | When installing a DLC, stop the Steam client and restart it afterward so the running client picks up the change (Windows). Without it, it only warns. |
 
 If `--platform` is omitted, the available platforms are detected and the first one is
 chosen (printed as `Auto-selected platform: ...`). Progress is streamed to the terminal, and
 the command exits non-zero if the download fails.
+
+The install folder under `steamapps/common` comes from the app's `installdir`. If that name
+is not a single plain folder name (empty, `.`, `..`, or containing a path separator), the
+game is installed into `_` instead, so an install can never be written outside
+`steamapps/common`.
 
 By default the game is installed into Aurelia's configured Steam library
 (`steam_library_path`). Pass `--library <PATH>` to install onto a specific drive/location
@@ -137,7 +142,12 @@ aurelia uninstall <APP_ID> [--delete-prefix]
 
 | Option | Description |
 | --- | --- |
-| `--delete-prefix` | Also delete the game's Wine prefix / compatibility data (Linux). |
+| `-d, --delete-prefix` | Also delete the game's Wine prefix / compatibility data (Linux). |
+
+`uninstall` refuses to run (`refusing to uninstall app <id>: unsafe installdir …`) when the
+appmanifest's `installdir` is not a single plain folder name, e.g. empty, `.`, `..`, or a
+path with separators. That way a damaged or malicious manifest can't make it delete anything
+outside `steamapps/common`.
 
 ```bash
 aurelia uninstall 1245620
@@ -156,7 +166,7 @@ aurelia move <APP_ID> <LIBRARY> [--restart-steam]
 | Option | Description |
 | --- | --- |
 | `<LIBRARY>` | Destination Steam **library root** (the folder containing `steamapps/`), e.g. `D:\SteamLibrary`. Must already be a Steam library. |
-| `--restart-steam` | Stop Steam for the duration of the move and restart it afterward. |
+| `-r, --restart-steam` | Stop Steam for the duration of the move and restart it afterward. |
 
 The move relocates three things and reconciles Steam's bookkeeping:
 
@@ -175,7 +185,8 @@ after the copy fully succeeds**, so an interrupted cross-drive move never loses 
 Steam rewrites these files on exit, so the move **refuses to run while Steam is open**
 unless you pass `--restart-steam`, which makes Aurelia stop Steam, move, then start it
 again. The destination must already be a registered Steam library (add a drive via Steam →
-Settings → Storage first). Aurelia warns if it isn't.
+Settings → Storage first). Aurelia warns if it isn't. Like `uninstall`, `move` (and
+[`relink`](#relink)) refuse a game whose `installdir` is unsafe.
 
 ```bash
 aurelia move 1245620 D:\SteamLibrary
@@ -195,7 +206,7 @@ aurelia relink <APP_ID> <LIBRARY> [--restart-steam]
 | Option | Description |
 | --- | --- |
 | `<LIBRARY>` | Destination Steam library root. Its `steamapps/common/<installdir>` must already contain the game's files. |
-| `--restart-steam` | Stop Steam for the operation and restart it afterward. |
+| `-r, --restart-steam` | Stop Steam for the operation and restart it afterward. |
 
 It moves the `appmanifest_<appid>.acf` to the destination library and updates
 `libraryfolders.vdf`. The game files and Proton prefix are left untouched. Fails if the files
@@ -220,7 +231,7 @@ aurelia import <APP_ID> <LIBRARY> [-p <windows|linux>] [--restart-steam]
 | --- | --- |
 | `<LIBRARY>` | Steam library root whose `steamapps/common/<installdir>` holds the files. |
 | `-p, --platform <windows\|linux>` | Depot platform whose files are present. Defaults to the current OS. |
-| `--restart-steam` | Stop Steam for the operation and restart it afterward. |
+| `-r, --restart-steam` | Stop Steam for the operation and restart it afterward. |
 
 The install directory name comes from PICS, so Aurelia knows where to look under
 `steamapps/common`. Fails if the files aren't there (use [`install`](#install) to download) or
@@ -266,7 +277,7 @@ aurelia disable <APP_ID> [--restart-steam]
 
 | Option | Description |
 | --- | --- |
-| `--restart-steam` | Stop Steam before applying the change and start it again afterward (Windows). |
+| `-r, --restart-steam` | Stop Steam before applying the change and start it again afterward (Windows). |
 
 ```bash
 aurelia enable 2690330                  # flip the flag (apply on next Steam start)

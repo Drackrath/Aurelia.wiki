@@ -12,7 +12,7 @@ The three files covered here are:
 | --- | --- |
 | `src/config.rs` | On-disk configuration + all persistence helpers (load/save of config, session, library cache, info cache, per-game user configs). Owns config-dir resolution and `LauncherConfig`. |
 | `src/models.rs` | The shared data model: structs/enums for games, apps, depots, manifests, library entries, downloads, Steam Guard, plus the per-game `UserAppConfig` used on the launch path. |
-| `src/store.rs` | **Not** a key/value store. It is the Steam *storefront* HTTP lookup module (`AppDetails`, SteamSpy tags) used only by `aurelia info --extended`. The actual persisted state lives in `config.rs`. |
+| `src/store.rs` (now `src/web/store.rs`) | **Not** a key/value store. It is the Steam *storefront* HTTP lookup module. Since v0.1.38 it only fetches system requirements for `aurelia info --extended` (plus `strip_html`). SteamSpy tags were retired in v0.1.37-2. The actual persisted state lives in `config.rs`. |
 
 > Naming caveat: despite the name, `store.rs` does not manage persisted state.
 > All persistence (session, caches, configs) is in `config.rs`. This is the
@@ -47,13 +47,15 @@ the PICS `appinfo` VDF deserialization shapes (`AppInfoRoot` & friends), Worksho
 models, and `SessionState`. Also exports the `default_true` serde default helper
 used by both `models.rs` and `config.rs`.
 
-### `src/store.rs`
-Steam Storefront / SteamSpy HTTP client for the extended-metadata path only
-(`fetch_app_details` `store.rs:126`, `fetch_tags` `store.rs:242`, `strip_html`
-`store.rs:266`). It returns `AppDetails` (`store.rs:17`) holding system requirements,
-Metacritic, genres, store website, etc., fields that have no equivalent in the
-protocol-native `StoreBrowse` path. **It does not read or write any config and is
-not part of the launch path.**
+### `src/store.rs` (now `src/web/store.rs`)
+Steam storefront HTTP client for the extended-metadata path only. **Changed in v0.1.38:**
+it now only provides `fetch_requirements` (minimum/recommended system requirements, the one
+`--extended` field with no CM source) and `strip_html`. Metacritic, website, genres and
+categories come from PICS appinfo over the CM (`SteamClient::get_extended_app_info`, genre
+names from `steam_client::genres_table`, category names from `store_category_names`), and
+user tags from `StoreBrowse` (`steam_client::tags`, with a baked `tags_table.rs`). The
+SteamSpy lookup is gone. **It does not read or write any config and is not part of the
+launch path.**
 
 ---
 
@@ -78,7 +80,9 @@ newer fields, so older `config.json` files keep loading (tests at `config.rs:398
 | `game_configs` | `HashMap<u32, GameConfig>` | `{}` | empty | **Per-game overrides** (Proton pin, platform, runner). See [`GameConfig`](#per-game-gameconfig). |
 | `luxtorpeda_enabled` | `bool` | `false` | `false` | Master toggle for the optional luxtorpeda native-engine plugin. When false, nothing is downloaded and no game is routed through it. |
 | `luxtorpeda_path` | `Option<String>` | `None` | `None` | Path to an externally-managed luxtorpeda install (dir containing `toolmanifest.vdf`). `None` = use Aurelia's on-the-fly download. |
-| `language` | `Option<String>` | `None` | `None` | Default Steam API language *name* (e.g. `"german"`) for `aurelia achievements`. `None` → `"english"`. |
+| `language` | `Option<String>` | `None` | `None` | Default Steam API language *name* (e.g. `"german"`) for store text and achievements. `None` → the system locale (`core::locale`), else `"english"`. |
+| `country` | `Option<String>` | `None` | `None` | Default store price country (ISO code, e.g. `"DE"`), added in v0.1.37-2. `None` → the system locale's region, else `"US"`. Set with `config country`. |
+| `encrypt_session` | `bool` | `false` | `false` | Keep `session.json` encrypted with the OS-keyring key. Turned on automatically by the first successful login (v0.1.37). |
 
 ### `steam_library_path` default detection
 `Default` (`config.rs:121`) calls `detect_steam_path()` (`config.rs:151`):
@@ -108,6 +112,7 @@ Defined at `config.rs:35`. One entry per appid in `LauncherConfig.game_configs`.
 - All config is **pretty JSON** via `serde_json::to_string_pretty` (`config.rs:18`).
 - Forward/backward compatibility relies entirely on `#[serde(default)]`: a legacy `config.json` missing `runner`, `luxtorpeda_enabled`, `language`, etc. still parses (tests `config.rs:380`–`405`).
 - `session.json` is chmod `0600` on unix because it holds a long-lived Steam refresh token (`config.rs:228`).
+- Since v0.1.37, `session.json` is a ChaCha20-Poly1305 envelope (`core::session_crypto::EncryptedSession`, format tag `aurelia-session-v1`) keyed by a random secret stored in the OS keyring (service `aurelia`, account `session-key`). The envelope carries a plaintext `display_name` hint. Without a keyring it is written as plaintext. A legacy password-keyed envelope (`keyring: false`) is refused with a request to log in again.
 
 ### Config dir resolution & storage
 `config_dir()` (`config.rs:190`):
@@ -194,13 +199,14 @@ ships), `CommonNode` (`:387`: name, dlc, installdir, type, categories),
 ## 4. Store (`store.rs`): what state it manages
 
 **None persisted.** `store.rs` is a stateless HTTPS client against
-`store.steampowered.com/api/appdetails` and `steamspy.com`. It produces the
-storefront-only `AppDetails` (`store.rs:17`) used solely by `aurelia info --extended`.
+`store.steampowered.com` (since v0.1.38 only for system requirements, used by
+`aurelia info --extended`).
 
 The actually-persisted state ("session, caches") all lives in `config.rs`:
 - **Session**: `SessionState` → `session.json` (`config.rs:222`).
 - **Library cache**: `Vec<OwnedGame>` → `library_cache.json` (`config.rs:268`).
-- **Info cache**: `CachedAppInfo` (`config.rs:301`) → `info_cache/<appid>.<lang>.json`, TTL via `info_cache_ttl()` (`config.rs:289`). One file per `(appid, language)` so concurrent invocations don't clobber each other (`config.rs:315`).
+- **Info cache**: `CachedAppInfo` (`config.rs:301`) → `info_cache/<appid>.<lang>.<country>.json`, TTL via `info_cache_ttl()` (`config.rs:289`). One file per `(appid, language, country)` (country added in v0.1.37-2) so concurrent invocations don't clobber each other (`config.rs:315`).
+- **Tag names**: `tag_names.<lang>.json` in the data dir, the store tag vocabulary for a language.
 - **Per-game user configs**: `UserConfigStore` → `user_apps.json` (`config.rs:371`).
 
 ---

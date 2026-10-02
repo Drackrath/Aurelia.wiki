@@ -38,7 +38,7 @@ validation error rather than silently falling back.
 ```text
 aurelia scripts dir                     # print the resolved script directory
 aurelia scripts list [--json]           # app ids with a script + their resolved paths
-aurelia scripts new <app_id> [--force]  # scaffold <script_dir>/<app_id>.sh (or .bat)
+aurelia scripts new <app_id> [-f]       # scaffold <script_dir>/<app_id>.sh (or .bat)
 aurelia scripts show <app_id>           # print the resolved script path + contents
 aurelia scripts remove <app_id>         # delete the dir-based script
 ```

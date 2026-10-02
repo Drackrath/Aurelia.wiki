@@ -5,6 +5,7 @@
   - [Global behavior](Usage-Global-Behavior)
   - [Authentication](Usage-Authentication)
   - [Library](Usage-Library)
+  - [Store & discovery](Usage-Store-and-Discovery)
   - [Collections](Usage-Collections)
   - [Install & maintenance](Usage-Installation-and-Maintenance)
   - [Launching](Usage-Launching)

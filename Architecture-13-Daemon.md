@@ -222,6 +222,14 @@ The canonical session lives in `DaemonState`/`Slot` (`src/daemon/mod.rs:62-90`):
 - `Slot.last_failure`: gates retries to one per `RESTORE_RETRY_BACKOFF` (30 s). A transient
   failure self-heals on a later command, but a persistently bad/throttled token is **not**
   retried fast enough to re-create the logon storm (`src/daemon/mod.rs:96-114`).
+- `Slot.last_error` (v0.1.37-2): the classified `RestoreFailure` (`ErrorKind`,
+  `retry_after`, reason) of the last failed restore. `last_restore_error()` exposes it, and
+  `authed_client()` turns it into a typed error, so a forwarded command reports *why* the
+  session is unavailable (e.g. `rate_limited`) instead of "not logged in". With no
+  `session.json` at all, the slot is cleared and nothing is attempted.
+- Since v0.1.38, `ensure_session` re-stats `session.json` **after** a restore, because
+  `restore_session` rewrites the file. Recording the pre-restore mtime made every following
+  command look like a token change and log on again.
 
 `ensure_session` (`src/daemon/mod.rs:144-186`) restores the session from the stored token
 only when needed (`Slot::is_current`), double-checked under the write lock. On success it

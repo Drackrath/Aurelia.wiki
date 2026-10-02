@@ -10,6 +10,27 @@ This wiki is a per-subsystem architectural reference generated from a full read 
 the **umu-launcher integration**,
 so every page carries a *launch-relevant notes* section.
 
+> [!NOTE]
+> **File and line references on these pages predate the source reorganisation.** Code that
+> used to live in `src/main.rs` and flat `src/*.rs` files now lives under `src/commands/`
+> (command handlers), `src/core/` (config, models, utils, net, errors), and `src/web/`
+> (storefront, OpenID, web tokens, CM list). Line numbers like `src/main.rs:2725` are
+> therefore approximate. Behaviour that changed in v0.1.37–v0.1.38 has been patched into the
+> affected pages. The modules added in that range are:
+>
+> | Module | Role | Since |
+> |---|---|---|
+> | `src/core/error.rs` | `ErrorKind`, `TypedError`, `classify()`: typed errors, JSON `type`, exit codes 75/77 | v0.1.37-2 |
+> | `src/core/locale.rs` | System-locale parsing → Steam language name and store country | v0.1.37-2 |
+> | `src/core/net.rs` (`send_with_retry`) | Retrying HTTP: backoff on timeouts/502–504, typed 429 handling | v0.1.37-2 |
+> | `src/core/session_crypto.rs` | OS-keyring-keyed encryption of `session.json` (replaces password encryption) | v0.1.37 |
+> | `src/commands/store.rs` | `price`, `search`, `deals`, `similar`, `players`, `events`, `news`, `reviews`, `wishlist`, `image --list` | v0.1.37-2 / v0.1.38 |
+> | `src/steam_client/storequery.rs` | `StoreQuery` searches (search, deals, similar) | v0.1.38 |
+> | `src/steam_client/tags.rs`, `tags_table.rs`, `genres_table.rs`, `categories.rs` | Store tags, genres and categories over the CM (replaces SteamSpy) | v0.1.37-2 / v0.1.38 |
+> | `src/steam_client/players.rs`, `events.rs` | Current player counts, active store events | v0.1.38 |
+> | `src/steam_client/ident.rs`, `profile.rs`, `wishlist.rs` | User identifiers, CM profiles, wishlists (replace the Community XML lookup) | v0.1.38 |
+> | `src/web/discovery.rs` | `news` and `reviews` from public web endpoints | v0.1.38 |
+
 ---
 
 ## Page index

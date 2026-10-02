@@ -8,15 +8,19 @@ Launch a game and wait for it to exit. Requires an active session. If Steam Clou
 enabled, saves are synced down before launch and up afterward.
 
 ```text
-aurelia play <APP_ID> [-p <PROTON>] [-w] [--steam]
+aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-n | -u] [-x <PATH> | -X] [-N]
 ```
 
 | Option | Description |
 | --- | --- |
 | `-p, --proton <PROTON>` | Force a specific Proton/Wine runner (Linux only). Implies a Windows target. |
 | `-w, --windows` | Run the Windows executable directly with no Proton/Wine layer. **Windows hosts only**: rejected on Linux, where a Windows `.exe` can't be run natively. |
-| `--steam` | Launch with real Steam integration so Steamworks/DRM work. Prefers the host Steam client (Proton's `lsteamclient` bridge, started silently if not running). When no host Steam is installed it falls back to the [Windows Steam runtime](Usage-Windows-Steam-Runtime) inside Wine. Without it, the game runs standalone. Implied for Family-Shared games, which require Steam to authorise the borrowed licence. The host-vs-in-Wine choice is configurable, see [`config steam-runtime-policy`](Usage-Windows-Steam-Runtime). |
-| `--native-engine` | Route this launch through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only). Installs the plugin on first use. Conflicts with `--proton`/`--windows`. |
+| `-s, --steam` | Launch with real Steam integration so Steamworks/DRM work. Prefers the host Steam client (Proton's `lsteamclient` bridge, started silently if not running). When no host Steam is installed it falls back to the [Windows Steam runtime](Usage-Windows-Steam-Runtime) inside Wine. Without it, the game runs standalone. Implied for Family-Shared games, which require Steam to authorise the borrowed licence. The host-vs-in-Wine choice is configurable, see [`config steam-runtime-policy`](Usage-Windows-Steam-Runtime). |
+| `-n, --native-engine` | Route this launch through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only). Installs the plugin on first use. Conflicts with `--proton`/`--windows`. |
+| `-u, --umu` | Wrap this launch through the [umu-launcher](Usage-umu-launcher-Plugin) plugin (Proton via `umu-run`, Linux only). Installs the plugin on first use. Combine with `--proton` to pick the Proton build umu runs. Conflicts with `--windows`/`--native-engine`. |
+| `-x, --script <PATH>` | Wrap this launch with a specific [launch script](Usage-Launch-Scripts), overriding the per-game config and the auto-detected script. |
+| `-X, --no-script` | Bypass all launch scripts for this launch. |
+| `-N, --no-update` | Skip the automatic update check and install before launching. Ignored for Family-Shared games, where the update is mandatory. The old spelling `--noupdate` still works as an alias. |
 
 Platform behavior:
 
@@ -81,7 +85,7 @@ aurelia stop [<APP_ID>] [--force]
 
 | Option | Description |
 | --- | --- |
-| `--force` | Kill the game immediately (SIGKILL) instead of asking it to exit gracefully first. Use when a game is hung and ignores a normal stop. |
+| `-f, --force` | Kill the game immediately (SIGKILL) instead of asking it to exit gracefully first. Use when a game is hung and ignores a normal stop. |
 
 A normal stop asks the game to exit cleanly (so it can save). `--force` terminates it at once.
 Either way Aurelia sweeps the game's whole process tree, including Proton's re-parented

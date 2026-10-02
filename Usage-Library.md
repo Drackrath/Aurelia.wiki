@@ -1,22 +1,23 @@
 # Library
 
-> Part of the **[Usage reference](Usage)**. · ← Previous: [Authentication](Usage-Authentication) · Next: [Collections](Usage-Collections) →
+> Part of the **[Usage reference](Usage)**. · ← Previous: [Authentication](Usage-Authentication) · Next: [Store & discovery](Usage-Store-and-Discovery) →
 
 ## `list`
 
 List games in your library (owned games merged with locally installed ones).
 
 ```text
-aurelia list [-i] [-s <TEXT>] [--collection <NAME>] [--online] [--json]
+aurelia list [-i] [-s <TEXT>] [-c <NAME>] [-o] [-u] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
 | `-i, --installed` | Only show installed games. |
 | `-s, --search <TEXT>` | Filter by case-insensitive substring of the name. |
-| `--collection <NAME>` | Only show games in the named [collection](Usage-Collections) (by name or id). Static collections only. |
-| `--online` | Add an `ONLINE` column indicating whether each game appears to require an internet connection (see below). |
-| `--json` | Emit JSON instead of a table. |
+| `-c, --collection <NAME>` | Only show games in the named [collection](Usage-Collections) (by name or id). Static collections only. |
+| `-o, --online` | Add an `ONLINE` column indicating whether each game appears to require an internet connection (see below). |
+| `-u, --check-updates` | Compute `update_available` for installed games by comparing local and remote depot manifests (owned and Family-Shared). One manifest fetch per game, so slower than a plain listing. Off by default. |
+| `-j, --json` | Emit JSON instead of a table. |
 
 The `STATUS` column shows `installed`, `update` (installed with an update available), or
 `-` (not installed). A non-default branch is shown in brackets after the name.
@@ -97,36 +98,45 @@ CM connection (the `StoreBrowse` service), not the HTTPS storefront. A session i
 **only on a cache miss** (see [Caching](#caching) below). A cached lookup works offline.
 
 ```text
-aurelia info <APP_ID>... [--extended] [--no-cache] [--lang <LANGUAGE>] [--json]
+aurelia info <APP_ID>... [-e] [-n] [-l <LANGUAGE>] [-c <COUNTRY>] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
 | `<APP_ID>...` | One or more app ids. Multiple ids are fetched together (see below). |
-| `--extended` | Also show storefront-only fields (see below). Makes additional HTTPS storefront requests. |
-| `--no-cache` | Bypass the local metadata cache and fetch fresh data from Steam. |
-| `-l`, `--lang <LANGUAGE>` | Steam API language name for store text (descriptions, requirements, etc.), e.g. `german`, `french`, `schinese`. Defaults to the `aurelia config language` setting, then English. |
-| `--json` | Emit JSON instead of formatted text. |
+| `-e, --extended` | Also show the extended fields (see below). One extra HTTPS request per app, for system requirements. |
+| `-n, --no-cache` | Bypass the local metadata cache and fetch fresh data from Steam. |
+| `-l, --lang <LANGUAGE>` (alias `--language`) | Steam API language name for store text (descriptions, requirements, etc.), e.g. `german`, `french`, `schinese`. Defaults to the [`config language`](Usage-Configuration#config-language) setting, then the system locale, then English. |
+| `-c, --country <CC>` (alias `--cc`) | Two-letter ISO country code for the **price region**, e.g. `DE`, `JP`. Defaults to the [`config country`](Usage-Configuration#config-country) setting, then the system locale, then `US`. An invalid code is rejected. |
+| `-j, --json` | Emit JSON instead of formatted text. |
 
 By default `info` shows what the `StoreBrowse` protocol provides directly: type,
 developers, publishers, franchises, release date (and Early-Access/coming-soon state),
-price and discount, platforms, the Steam **review summary**, the short description,
-**artwork URLs** (header/capsule/hero/background/logo), and the list of **DLC** with names
-resolved. The DLC ids come from PICS appinfo and their names from a single batched
-`StoreBrowse` lookup, all over the CM connection, with no per-DLC web calls.
+price and discount (with the original price, the discount end date and the region), platforms,
+the Steam **review summary**, the store **tags** (up to 20), the **age rating** (with its
+descriptors), the short description, **artwork URLs** (header/capsule/hero/background/logo),
+and the list of **DLC** with names resolved. The DLC ids come from PICS appinfo and their
+names from a single batched `StoreBrowse` lookup, all over the CM connection, with no per-DLC
+web calls. A game that is not sold in the chosen region shows `Region : not sold in <CC>`.
 
 The `--json` output includes an `assets` object with `header`, `capsule` (portrait cover),
 `hero`, `background` and `logo` URLs, derived from the StoreBrowse asset block (falling back
-to Steam's conventional CDN paths) so a front-end doesn't have to guess them.
+to Steam's conventional CDN paths) so a front-end doesn't have to guess them. It also carries
+`country`, `price_cents`, `original_price`, `original_price_cents`, `discount_end`,
+`discount_end_date`, `region_locked`, `purchase_options` (packages and bundles), `tags`,
+`rating`, `links`, `screenshots` and `trailers`.
 
-A handful of fields have **no CM-protocol source**, so they are shown only with
-**`--extended`**, which fetches them from the public HTTPS storefront (Steam storefront API
-plus SteamSpy):
+**`--extended`** adds fields that are not part of the base `StoreBrowse` record:
 
-- **System requirements**: minimum and recommended.
-- **Metacritic** score and **website**.
-- Store **genres** and **categories** (resolved to names).
-- Community **user tags** (from SteamSpy).
+- Store **genres** and **categories** (resolved to names) and the **Metacritic** score,
+  link and **website**, read from PICS appinfo over the CM connection.
+- **System requirements** (minimum and recommended), the one part with no CM source, from a
+  single HTTPS storefront request per app. If it fails, the requirements are left out and
+  the rest of `info` still prints.
+
+> Since v0.1.37-2, user tags come from `StoreBrowse` instead of SteamSpy, so they show up
+> without `--extended`. The `extended.tags` array in the JSON output is still filled, for
+> older consumers.
 
 ### Multiple app ids (one logon per batch)
 
@@ -140,16 +150,20 @@ command. A single unknown id still errors.
 
 To avoid a Steam logon on every call (Steam throttles repeated logons, and front-ends
 like Heroic poll `info` often), the CM-sourced metadata (the `StoreBrowse` fields plus the
-DLC list) is cached to disk per app and language under `info_cache/<APP_ID>.<LANGUAGE>.json`
-in the config directory, so requests in different languages never clobber each other. A cache **hit** serves the result with **no network access at all** (no logon,
-no `StoreBrowse`/PICS round-trip), so it also works offline.
+DLC list) is cached to disk per app, language and price country under
+`info_cache/<APP_ID>.<LANGUAGE>.<COUNTRY>.json` in the config directory, so requests in
+different languages or regions never clobber each other. A cache **hit** serves the result
+with **no network access at all** (no logon, no `StoreBrowse`/PICS round-trip), so it also
+works offline.
 
 - The cache **time-to-live defaults to 6 hours**. Override it (in seconds) with the
   `AURELIA_INFO_CACHE_TTL` environment variable, or set it to `0` to disable the cache.
 - Pass `--no-cache` to ignore any cached copy and refresh from Steam (the fresh result is
   then written back to the cache).
-- `--extended` storefront/SteamSpy fields are **not** cached. They are always fetched live
-  when `--extended` is given, though a cache hit still spares the CM logon for the base data.
+- Since v0.1.37-2 the cache key includes the country, so after upgrading from an older
+  version the first `info` call per app fetches fresh data.
+- The `--extended` fields are **not** cached. They are always fetched live when
+  `--extended` is given, so `--extended` always needs a session.
 
 ### JSON output shape
 
@@ -158,14 +172,17 @@ the default object shape is unchanged. **One** id produces a single JSON **objec
 before). **Several** ids produce a JSON **array** of those objects, in the order requested.
 
 ```bash
-aurelia info 690830                      # protocol-native fields
-aurelia info 690830 --extended           # + requirements, Metacritic, tags, genres, categories
+aurelia info 690830                      # protocol-native fields, tags and rating included
+aurelia info 690830 --extended           # + requirements, Metacritic, genres, categories
 aurelia info 690830 --json               # single object
 aurelia info 690830 570 730 --json       # array of three objects, one logon
 aurelia info 690830 --no-cache           # force a fresh fetch
-aurelia info 690830 --lang german        # store text in German (falls back to config/English)
+aurelia info 690830 --lang german        # store text in German (falls back to config, locale, English)
+aurelia info 690830 --country DE         # quote the price for Germany
 AURELIA_INFO_CACHE_TTL=0 aurelia info 690830   # bypass the cache for this run
 ```
+
+For a side-by-side price comparison across regions, use [`price`](Usage-Store-and-Discovery#price).
 
 ## `dlc`
 
@@ -178,11 +195,14 @@ aurelia dlc <APP_ID> [--json]
 
 | Option | Description |
 | --- | --- |
-| `--json` | Emit JSON instead of formatted text. |
+| `-j, --json` | Emit JSON instead of formatted text. |
 
 A focused alternative to `info` when you only want the DLC list. The DLC ids come from
-PICS appinfo and their names from a single batched `StoreBrowse` lookup (both over the CM
-connection, no storefront API). Each entry is then annotated with:
+PICS appinfo and their names, prices and release dates from a single batched `StoreBrowse`
+lookup (both over the CM connection, no storefront API). The text view has a `PRICE` column
+(in your [price region](Usage-Configuration#config-country)) and the JSON entries carry
+`price` and `release_date`. If that store lookup fails, `dlc` prints a warning and still lists
+the DLC, without names or prices. Each entry is then annotated with:
 
 - **owned**: your account holds a license for the DLC (an app ownership ticket is
   issued).
@@ -246,8 +266,8 @@ aurelia achievements <APP_ID> [-l <LANG>] [--json]
 
 | Option | Description |
 | --- | --- |
-| `-l, --lang <LANG>` | Language for names/descriptions (Steam API language name, e.g. `english`, `german`). When omitted, falls back to the [`config language`](Usage-Configuration#config-language) setting, or `english`. |
-| `--json` | Emit JSON instead of a table. |
+| `-l, --lang <LANG>` (alias `--language`) | Language for names/descriptions (Steam API language name, e.g. `english`, `german`). When omitted, falls back to the [`config language`](Usage-Configuration#config-language) setting, then the system locale, then `english`. |
+| `-j, --json` | Emit JSON instead of a table. |
 
 Combines the game's achievement **definitions** and **global rarity** (`Player.GetGameAchievements`)
 with your **unlock state and time** (`ClientGetUserStats`), all over the Steam CM connection.
@@ -270,18 +290,31 @@ Download a game's cover/header artwork from the Steam CDN to the local image cac
 
 ```text
 aurelia image <APP_ID> [-o <PATH>] [-f]
+aurelia image <APP_ID> --list [--probe] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
 | `-o, --output <PATH>` | Write the image to this path instead of the cache directory. |
 | `-f, --force` | Re-download even if a cached copy already exists. |
+| `-l, --list` | Don't download anything. List **every** store asset URL instead (see below). |
+| `-p, --probe` | With `--list`: send a `HEAD` request to each URL and show its HTTP status. Requires `--list`. |
 
 The command prints the final path of the image. It tries the library capsule, then the
 header image, then the legacy capsule. No login is required (artwork is public).
+
+With **`--list`**, `image` prints one row per asset: `header`, `capsule`, `hero`,
+`background`, `logo`, every `screenshot`, and each trailer's `trailer_thumb` and `trailer`
+URL. The asset list comes from the store record (served from the [`info` cache](#caching)
+when it has media, otherwise fetched, which needs a session). With **`--probe`**, the status
+column holds the HTTP code (`ERR` when the request failed). URLs are checked eight at a time,
+and a summary line reports how many failed. The `--json` output is
+`{ "app_id", "name", "probed", "assets": [ { "kind", "url", "status" } ] }`.
 
 ```bash
 aurelia image 1245620                 # cache it, print the cached path
 aurelia image 1245620 -o cover.jpg    # save to a specific file
 aurelia image 1245620 --force         # refresh the cached copy
+aurelia image 1245620 --list          # every asset URL (art, screenshots, trailers)
+aurelia image 1245620 --list --probe  # ... and HEAD-check each one
 ```

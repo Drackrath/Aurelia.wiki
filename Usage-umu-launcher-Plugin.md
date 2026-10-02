@@ -17,7 +17,7 @@ game launches.
 ```text
 aurelia umu enable | disable
 aurelia umu install | update
-aurelia umu path [<DIR>] [--clear]
+aurelia umu path [<DIR>] [-c|--clear]
 aurelia umu status [--json]
 aurelia umu uninstall [--json]
 ```

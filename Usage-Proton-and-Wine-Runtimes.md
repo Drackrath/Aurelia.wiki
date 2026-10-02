@@ -34,7 +34,7 @@ aurelia proton list [--installed] [--json]
 
 | Option | Description |
 | --- | --- |
-| `--installed` | Only show runtimes installed on disk (skips the network lookup). |
+| `-i, --installed` | Only show runtimes installed on disk (skips the network lookup). |
 
 The text view is a `SOURCE / NAME / SIZE / STATUS` table, while `--json` emits
 `{ "default", "installed": [...], "available": [...] }`. Set `GITHUB_TOKEN` to lift GitHub's
@@ -66,6 +66,10 @@ aurelia proton install Proton-CachyOS    # CachyOS build (auto-picks the x86_64_
 
 Delete an installed **custom (GE)** runtime from `compatibilitytools.d`. Official Valve
 Proton is removed through Steam (or `aurelia uninstall <app_id>`), not here.
+
+`<VERSION>` must be a single plain folder name as listed by `proton list`. Anything else
+(empty, `.`, `..`, or a path with separators) is rejected with `invalid runtime name`, so
+the command can never delete outside `compatibilitytools.d`.
 
 ```text
 aurelia proton uninstall <VERSION>

@@ -9,14 +9,14 @@ command over a local socket, so a whole session's worth of commands shares **one
 connection instead of re-authenticating on each call.
 
 ```text
-aurelia daemon [--socket <PATH>]
+aurelia daemon [-s <PATH>]
 aurelia daemon list [--json]
 aurelia daemon stop [PID] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--socket <PATH>` | Override the socket/pipe path (also settable via `AURELIA_DAEMON_SOCKET`). |
+| `-s, --socket <PATH>` | Override the socket/pipe path (also settable via `AURELIA_DAEMON_SOCKET`). |
 
 `aurelia daemon list` shows running daemons with their PID and command line. `aurelia daemon
 stop` terminates the daemon(s), or just one when given a `PID` from the list. These run
@@ -56,9 +56,22 @@ AURELIA_NO_DAEMON=1 aurelia info 730 # bypass the daemon, run standalone
 and self-heals if it drops: a background liveness probe re-establishes the shared session if
 the connection dies, and a failed session restore is retried (after a short backoff) on a
 later command rather than wedging the daemon. `aurelia login --reconnect` forces an immediate
-re-establish. If the saved token is invalid or absent, commands needing auth still return a
-clean `not logged in` error. Run `aurelia login` (which the daemon picks up) to establish the
-shared session.
+re-establish. If no session is stored, commands needing auth return a clean `not logged in`
+error. If a session is stored but the daemon's last restore failed, they report **why**
+instead, with the classified error type (e.g. `rate_limited` with `retry_after_seconds`, or
+`auth_required` for a rejected token, see [Exit codes](Usage-Exit-Codes-and-Logging)). A
+throttled restore is not retried blindly. Run `aurelia login` (which the daemon picks up) to
+establish the shared session.
+
+**Session encryption.** The daemon reads the `session.json` key from the OS keyring by
+itself, the same way the CLI does, so no password or environment variable has to be handed
+to it. See [Session storage](Usage-Authentication#session-storage).
+
+> **Fixed in v0.1.38:** restoring a session rewrites `session.json`. The daemon used to
+> remember the file's timestamp from *before* that rewrite, so it saw a "changed" session on
+> every forwarded command and logged on again each time. Commands that touch the session
+> twice (e.g. `user <friend name>`, `wishlist <friend name>`) could lose their connection
+> mid-call. The daemon now records the timestamp after the restore.
 
 ## `kill`
 

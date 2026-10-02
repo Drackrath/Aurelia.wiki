@@ -1,6 +1,6 @@
 # Collections
 
-> Part of the **[Usage reference](Usage)**. · ← Previous: [Library](Usage-Library) · Next: [Installation & maintenance](Usage-Installation-and-Maintenance) →
+> Part of the **[Usage reference](Usage)**. · ← Previous: [Store & discovery](Usage-Store-and-Discovery) · Next: [Installation & maintenance](Usage-Installation-and-Maintenance) →
 
 Steam **library collections** are the named categories you group games into in the Steam
 client (e.g. "RPGs", "Finished", plus the built-in **Favorites** and **Hidden**). Aurelia keeps

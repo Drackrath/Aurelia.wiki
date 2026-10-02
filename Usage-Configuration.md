@@ -48,22 +48,50 @@ aurelia config presence offline --json  # back to invisible; {"chat_presence":"o
 
 ## `config language`
 
-View or set the default **Steam API language name** used by
-[`achievements`](Usage-Library#achievements) when its `--lang` flag is not given. Run with no
-argument to print the current value (unset means `english`). Pass an empty string
-to clear it.
+View or set the default **Steam API language name** used for store text and achievement
+names ([`info`](Usage-Library#info), [`achievements`](Usage-Library#achievements) and the
+[store commands](Usage-Store-and-Discovery)) when their `--lang` flag is not given. Run with
+no argument to print the current value. Pass an empty string to clear it. `config lang` is
+an alias.
+
+While it is unset, Aurelia uses the system locale (e.g. `de_DE.UTF-8` → `german`,
+`pt_BR` → `brazilian`, `es_MX` → `latam`, `zh_TW` → `tchinese`), and English when the locale
+is unset, `C` or `POSIX`.
 
 ```text
 aurelia config language [<NAME>] [--json]
 ```
 
 ```bash
-aurelia config language            # print the current default (or "english")
+aurelia config language            # print the current default
 aurelia config language german     # set German as the default
-aurelia config language ""         # clear it (back to english)
+aurelia config language ""         # clear it (back to the system locale, else english)
 ```
 
 The `--json` output is `{ "language": "german"|null }`.
+
+## `config country`
+
+View or set the default **price country**, a two-letter ISO code used by
+[`info`](Usage-Library#info), [`dlc`](Usage-Library#dlc), [`wishlist`](Usage-Friends-and-Chat#wishlist)
+and the [store commands](Usage-Store-and-Discovery) when their `--country` flag is not given.
+Run with no argument to print the current value. Pass an empty string to clear it. `config cc`
+is an alias. Added in v0.1.37-2.
+
+While it is unset, Aurelia uses the region of the system locale, and `US` when the locale has
+none. An invalid code is rejected with `"type": "invalid_input"`.
+
+```text
+aurelia config country [<CC>] [--json]
+```
+
+```bash
+aurelia config country             # "Country: DE", or "Country: auto (system locale, else US)"
+aurelia config country DE          # quote prices for Germany by default
+aurelia config country ""          # clear it (back to the system locale, else US)
+```
+
+The `--json` output is `{ "country": "DE"|null }`.
 
 ## `config game`
 
@@ -71,18 +99,25 @@ View or set a game's **per-game launch settings**: the Proton/Wine version it ru
 and its platform target. Run with no flags to print the current settings.
 
 ```text
-aurelia config game <APP_ID> [--proton <VERSION>] [--clear-proton] [--platform <windows|linux>] [--json]
+aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
-| `--proton <VERSION>` | Pin the Proton/Wine version for this game (a name from [`proton list`](Usage-Proton-and-Wine-Runtimes#proton-list)). Overrides the global default at launch. |
-| `--clear-proton` | Remove the per-game version, so the game falls back to the [global default](Usage-Proton-and-Wine-Runtimes#proton-default). |
-| `--platform <windows\|linux>` | Force the platform target. `windows` runs through Proton/Wine on Linux. |
-| `--native-engine` | Route this game through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only, requires `aurelia luxtorpeda enable`). |
-| `--no-native-engine` | Clear luxtorpeda routing, back to normal native/Proton selection. |
-| `--umu` | Route this game through the [umu-launcher](Usage-umu-launcher-Plugin) plugin (Proton via umu, Linux only, requires `aurelia umu enable`). |
-| `--no-umu` | Clear umu routing, back to normal native/Proton selection. |
+| `-p, --proton <VERSION>` | Pin the Proton/Wine version for this game (a name from [`proton list`](Usage-Proton-and-Wine-Runtimes#proton-list)). Overrides the global default at launch. |
+| `-P, --clear-proton` | Remove the per-game version, so the game falls back to the [global default](Usage-Proton-and-Wine-Runtimes#proton-default). |
+| `-t, --platform <windows\|linux>` | Force the platform target. `windows` runs through Proton/Wine on Linux. |
+| `-T, --no-platform` | Clear the platform preference (back to auto-detection). |
+| `-n, --native-engine` | Route this game through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only, requires `aurelia luxtorpeda enable`). |
+| `-N, --no-native-engine` | Clear luxtorpeda routing, back to normal native/Proton selection. |
+| `-u, --umu` | Route this game through the [umu-launcher](Usage-umu-launcher-Plugin) plugin (Proton via umu, Linux only, requires `aurelia umu enable`). |
+| `-U, --no-umu` | Clear umu routing, back to normal native/Proton selection. |
+| `-s, --launch-script <PATH>` / `-S, --no-launch-script` | Set or clear the per-game [launch script](Usage-Launch-Scripts). |
+| `-r, --steam-runtime <auto\|on\|off>` / `-m, --steam-prefix-mode <shared\|per-game>` | Per-game [Windows Steam runtime](Usage-Windows-Steam-Runtime) settings. |
+| `--clear` | Reset **all** of this game's per-game settings to defaults. |
+
+`aurelia config clear-games [-y]` resets the per-game settings of **every** game (`-y, --yes`
+skips the confirmation).
 
 At launch, the Proton version is resolved in this order: an explicit `play --proton` flag →
 this per-game version → the global default (only when the game targets Windows). The

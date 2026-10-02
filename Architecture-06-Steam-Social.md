@@ -92,7 +92,17 @@ is used for *announcing your own* presence, see section 5.
 
 ### SteamID resolution
 
-`resolve_steam_id(query)` (`:154`) resolves a free-form identifier **without a
+> **Replaced in v0.1.38.** `resolve_steam_id` and the Community `?xml=1` lookup were
+> removed. User arguments are now parsed by `steam_client::ident::parse_ident` into
+> `Ident::Me`, `Ident::SteamId` (a SteamID64 or `/profiles/<id>` URL) or `Ident::Name`.
+> Vanity URLs are rejected with `invalid_input`. `match_friend_name` resolves a name against
+> the friends roster (exact case-insensitive match, else a unique prefix). The CLI glue is
+> `resolve_user_ident` in `src/commands/common.rs`. Profiles come from
+> `steam_client::profile` (`UserProfile`, CM-only) and wishlists from
+> `steam_client::wishlist` (read, add, remove; Steam only serves friends' wishlists). The
+> description below is kept for reference to v0.1.36 and earlier.
+
+`resolve_steam_id(query)` (`:154`) resolved a free-form identifier **without a
 Steam session**: Steam offers no people-search over CM, so it uses the public
 Steam Community `?xml=1` endpoint (no API key required). Accepts:
 

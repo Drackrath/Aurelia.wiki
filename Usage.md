@@ -10,6 +10,8 @@ aurelia <COMMAND> [OPTIONS]
 Run `aurelia --help` for a summary, or `aurelia <COMMAND> --help` for the options
 of a specific command. `--version` prints the build version.
 
+This reference matches **v0.1.38**.
+
 ## Contents
 
 The reference is split into one page per area. Each page lists its commands, and the
@@ -27,6 +29,15 @@ sub-bullets below jump straight to a command.
   - [`drm`](Usage-Library#drm)
   - [`achievements`](Usage-Library#achievements)
   - [`image`](Usage-Library#image)
+- [Store & discovery](Usage-Store-and-Discovery)
+  - [`price`](Usage-Store-and-Discovery#price)
+  - [`search`](Usage-Store-and-Discovery#search)
+  - [`deals`](Usage-Store-and-Discovery#deals)
+  - [`similar`](Usage-Store-and-Discovery#similar)
+  - [`players`](Usage-Store-and-Discovery#players)
+  - [`events`](Usage-Store-and-Discovery#events)
+  - [`news`](Usage-Store-and-Discovery#news)
+  - [`reviews`](Usage-Store-and-Discovery#reviews)
 - [Collections](Usage-Collections)
   - [`collections list`](Usage-Collections#collections-list)
   - [`collections show`](Usage-Collections#collections-show)
@@ -75,7 +86,9 @@ sub-bullets below jump straight to a command.
   - [`workshop comment`](Usage-Steam-Workshop#workshop-comment)
 - [Friends & chat](Usage-Friends-and-Chat)
   - [`friends`](Usage-Friends-and-Chat#friends)
+  - [`user`](Usage-Friends-and-Chat#user)
   - [`friends search`](Usage-Friends-and-Chat#friends-search)
+  - [`wishlist`](Usage-Friends-and-Chat#wishlist)
   - [`friends add` / `remove`](Usage-Friends-and-Chat#friends-add--remove)
   - [`chat send`](Usage-Friends-and-Chat#chat-send)
   - [`chat history`](Usage-Friends-and-Chat#chat-history)
@@ -91,6 +104,7 @@ sub-bullets below jump straight to a command.
   - [`config protons`](Usage-Configuration#config-protons)
   - [`config presence`](Usage-Configuration#config-presence)
   - [`config language`](Usage-Configuration#config-language)
+  - [`config country`](Usage-Configuration#config-country)
   - [`config game`](Usage-Configuration#config-game)
 - [Proton & Wine runtimes](Usage-Proton-and-Wine-Runtimes)
   - [`proton list`](Usage-Proton-and-Wine-Runtimes#proton-list)

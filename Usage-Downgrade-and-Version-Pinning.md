@@ -19,7 +19,7 @@ aurelia manifests <APP_ID> [--depot <DEPOT_ID>] [--json]
 
 | Option | Description |
 | --- | --- |
-| `--depot <DEPOT_ID>` | Only show this depot. |
+| `-d, --depot <DEPOT_ID>` | Only show this depot. |
 | `--json` | Emit `[ { depot_id, depot_name, branch, manifest_id, size } ]`. |
 
 ```bash
@@ -46,13 +46,13 @@ aurelia downgrade <APP_ID> --manifest <DEPOT_ID>:<MANIFEST_ID> ...       # combi
 
 | Option | Description |
 | --- | --- |
-| `--depot <DEPOT_ID>` | Target depot (repeatable). Pairs by position with a bare `--manifest`. |
-| `--manifest <ID>` | Target manifest id: a bare id (paired with `--depot`) or `<depot>:<manifest>`. |
-| `--branch <name>` | Branch whose build id is recorded in the appmanifest (default `public`). |
-| `--branch-password <p>` | Password for a protected branch (recorded for reference only). |
-| `--library <path>` | Steam library folder to install into. |
-| `--verify` | Run an integrity pass after downloading (against the downgraded manifests). |
-| `--no-pin` | Don't pin afterward (Aurelia's update commands may then re-upgrade it). |
+| `-d, --depot <DEPOT_ID>` | Target depot (repeatable). Pairs by position with a bare `--manifest`. |
+| `-m, --manifest <ID>` | Target manifest id: a bare id (paired with `--depot`) or `<depot>:<manifest>`. |
+| `-b, --branch <name>` | Branch whose build id is recorded in the appmanifest (default `public`). |
+| `-w, --branch-password <p>` | Password for a protected branch (recorded for reference only). |
+| `-l, --library <path>` | Steam library folder to install into. |
+| `-V, --verify` | Run an integrity pass after downloading (against the downgraded manifests). |
+| `-N, --no-pin` | Don't pin afterward (Aurelia's update commands may then re-upgrade it). |
 
 `--depot` and `--manifest` are **parallel repeatable lists** paired by index and must be
 equal in length (unequal counts are rejected). Depots you don't name keep their current

@@ -14,11 +14,11 @@ aurelia cloud sync <APP_ID> [--up | --down] [--path <DIR>] [--resolve <cloud|loc
 
 | Option | Description |
 | --- | --- |
-| `--up` | Only upload local saves to Steam. Conflicts with `--down`. |
-| `--down` | Only download saves from Steam. Conflicts with `--up`. |
-| `--path <DIR>` | Override the base directory for **classic** (token-less) remote-storage files. Defaults to `<userdata>/<account>/<appid>/remote`. Does **not** affect Auto-Cloud files (see below). |
-| `--resolve <cloud\|local>` | How to resolve a **diverged** save (see [Conflicts](#conflicts) below). `cloud` overwrites local with the Steam copy. `local` overwrites the Steam copy with the on-disk one. Omit to only **detect** conflicts and leave both copies untouched. |
-| `--json` | Emit a JSON result instead of text. |
+| `-u, --up` | Only upload local saves to Steam. Conflicts with `--down`. |
+| `-d, --down` | Only download saves from Steam. Conflicts with `--up`. |
+| `-p, --path <DIR>` | Override the base directory for **classic** (token-less) remote-storage files. Defaults to `<userdata>/<account>/<appid>/remote`. Does **not** affect Auto-Cloud files (see below). |
+| `-r, --resolve <cloud\|local>` | How to resolve a **diverged** save (see [Conflicts](#conflicts) below). `cloud` overwrites local with the Steam copy. `local` overwrites the Steam copy with the on-disk one. Omit to only **detect** conflicts and leave both copies untouched. |
+| `-j, --json` | Emit a JSON result instead of text. |
 
 With **neither** flag it performs a full sync (**down then up**), matching what `play` does
 around a launch. `--down` or `--up` restrict it to one direction. The `--json` result is

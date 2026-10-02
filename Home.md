@@ -26,6 +26,7 @@ The repository's own [README](https://github.com/Drackrath/Aurelia#readme) cover
 - [Global behavior](Usage-Global-Behavior)
 - [Authentication](Usage-Authentication)
 - [Library](Usage-Library)
+- [Store & discovery](Usage-Store-and-Discovery)
 - [Collections](Usage-Collections)
 - [Installation & maintenance](Usage-Installation-and-Maintenance)
 - [Launching](Usage-Launching)

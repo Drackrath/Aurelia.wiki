@@ -24,7 +24,7 @@ aurelia inventory <APP_ID> [--context <ID>] [--json]
 
 | Option | Description |
 | --- | --- |
-| `--context <ID>` | Inventory context id (default `2`). Steam community items (cards, gems, backgrounds) live under **app `753`, context `6`**. |
+| `-c, --context <ID>` | Inventory context id (default `2`). Steam community items (cards, gems, backgrounds) live under **app `753`, context `6`**. |
 
 The text view is an `AMOUNT / TRADE / MKT / NAME` table (TRADE = tradable, MKT = marketable).
 The `--json` output is an array of `{ "asset_id", "class_id", "name", "market_hash_name",
@@ -63,7 +63,7 @@ aurelia market price <APP_ID> <NAME> [--currency <ID>] [--json]
 | Option | Description |
 | --- | --- |
 | `<NAME>` | The exact **market hash name** (case-sensitive), e.g. `"Mann Co. Supply Crate Key"`. Quote it. |
-| `--currency <ID>` | Steam currency id (`1`=USD, `2`=GBP, `3`=EUR, …). Default `1`. |
+| `-c, --currency <ID>` | Steam currency id (`1`=USD, `2`=GBP, `3`=EUR, …). Default `1`. |
 
 The text view prints the lowest price, median price, and 24-hour volume. The `--json` output
 is `{ "market_hash_name", "lowest_price", "median_price", "volume" }` (prices are
@@ -85,8 +85,8 @@ aurelia market search [QUERY] [--app-id <ID>] [--count <N>] [--json]
 | Option | Description |
 | --- | --- |
 | `QUERY` | Free-text query (optional). |
-| `--app-id <ID>` | Restrict to one game. |
-| `--count <N>` | Maximum results (default 20). |
+| `-a, --app-id <ID>` | Restrict to one game. |
+| `-n, --count <N>` | Maximum results (default 20). |
 
 The text view is a `PRICE / LIST / NAME` table (LIST = number of active sell listings). The
 `--json` output is `{ "total_count", "results": [ { "name", "market_hash_name", "app_id",

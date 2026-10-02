@@ -63,7 +63,7 @@ Steam client. `--steam-prefix-mode shared|per-game` chooses whether the game run
 master prefix directly (`shared`, default) or gets its own copy (`per-game`).
 
 ```text
-aurelia steam-runtime install [--reinstall] [--json]
+aurelia steam-runtime install [-r] [--json]   # -r = --reinstall
 aurelia steam-runtime repair    [--json]
 aurelia steam-runtime uninstall [--json]
 aurelia steam-runtime login     [--json]   # alias: relogin
@@ -76,8 +76,8 @@ aurelia config steam-runtime-policy [auto|on|off]   # view/set the global defaul
 | --- | --- |
 | `install` | Download `SteamSetup.exe` (if needed), install Steam into the master prefix, then start the Steam client. Waits for the installer and fails loudly if `steam.exe` does not appear. Requires `steam_runtime_runner` to be set. |
 | `install --reinstall` | **Delete** the existing master prefix first, then install a fresh copy. Use when Steam reports a corrupted install ("please reinstall"). Unlike `repair`, keeps **no** backup, a true clean slate. |
-| `repair` | Stop Steam, back up the master prefix (keeping a single `.bak`), then reinstall, which recovers a corrupted install that passes the file-exists check but crashes on start. Requires `steam_runtime_runner`. |
-| `uninstall` | Stop any Steam running in the prefix, then **remove the whole master prefix** (including any `.bak`). Reinstall later with `steam-runtime install`. |
+| `repair` | Stop Steam, back up the master prefix to a timestamped `.bak-<unix-time>`, then reinstall, which recovers a corrupted install that passes the file-exists check but crashes on start. Since v0.1.37-2, **every** backup is kept: earlier backups are never deleted, so clean them up yourself when you no longer need them. Requires `steam_runtime_runner`. |
+| `uninstall` | Stop any Steam running in the prefix, then **remove the whole master prefix** (including every `.bak-*` backup). Reinstall later with `steam-runtime install`. |
 | `login` (alias `relogin`) | (Re-)start the in-Wine Steam client **interactively** so you can sign in again (after the runtime's Steam session expired, or to switch accounts) **without** reinstalling. Stops any silent background Steam in the prefix first so the login window opens. Requires an installed runtime. See [Authentication](#runtime-authentication) below. |
 | `status` | Print the resolved master root, Wine prefix, layout kind, whether `steam.exe` is present, and whether a runtime runner is configured. |
 
