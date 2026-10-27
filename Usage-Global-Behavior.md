@@ -8,12 +8,21 @@
   tools like `jq`. Errors are printed as a single JSON line with a machine-readable
   `type`, see [Exit codes & logging](Usage-Exit-Codes-and-Logging).
 - **`-v, --verbose`:** A global, repeatable flag that increases log verbosity. Logs are
-  written to stderr. At the default level Aurelia prints high-level progress (connecting,
-  fetching owned games, …) while the chatty Steam networking stack is quieted. `-v`, `-vv`
-  and `-vvv` progressively unmute it. This is the way to diagnose a command that appears to
-  **hang**: the last line printed shows exactly which step is stuck (typically a Steam CM
-  connection or RPC). `RUST_LOG`/`AURELIA_LOG` (standard `tracing` env-filter syntax, e.g.
-  `RUST_LOG=steam_vent=trace`) override the flag entirely.
+  written to stderr.
+
+  | Level | Shows |
+  | --- | --- |
+  | (none) | Warnings and errors only. |
+  | `-v` | Aurelia's progress and debug logs (session restore, library fetch, cloud sync, launch steps). |
+  | `-vv` | Also the Steam networking stack (`steam-vent`) at debug, with log target names. |
+  | `-vvv` | Everything, at trace. |
+
+  This is the way to diagnose a command that appears to **hang**: the last line printed
+  shows which step is stuck (typically a Steam CM connection or RPC). Commands forwarded to
+  the [session daemon](Usage-Session-Daemon) show the same logs at the level you passed. For
+  a command run locally, `RUST_LOG`/`AURELIA_LOG` (standard `tracing` env-filter syntax, e.g.
+  `RUST_LOG=steam_vent=trace`) override the flag entirely. A daemon-forwarded command ignores
+  them, so use `AURELIA_NO_DAEMON=1` together with them.
 - **Short flags:** Since v0.1.37-2, almost every option has a one-letter short form (shown
   in each command's option table and in `--help`). Within one command no two flags share a
   letter, and the same letter means the same thing across commands where possible:
@@ -57,7 +66,7 @@
   `uninstall`, `move` and `relink` refuse to touch such an install, and `proton uninstall`
   rejects such a runtime name.
 - **Logging:** Set `RUST_LOG` to control tracing verbosity, e.g. `RUST_LOG=debug` (to
-  stderr).
+  stderr). See `-v` above for how this interacts with the daemon.
 - **Config location:** Aurelia stores its session, config, caches and launch logs under
   `~/.config/Aurelia` by default. Set **`AURELIA_CONFIG_DIR`** to relocate them, useful for
   an embedding driver (e.g. Heroic) that needs Aurelia's state isolated from a user's

@@ -11,6 +11,10 @@ launch with it (setting `GAMEID` and `PROTONPATH` to the selected Proton). Unlik
 umu **wraps Proton** rather than replacing it: the game still runs under the Proton build you
 choose, just invoked via `umu-run`.
 
+> **On Windows** `aurelia umu install` refuses (there is nothing to run it on) and
+> `play --umu` is rejected. `config game <id> --umu` still saves the setting, for a config
+> shared with a Linux machine, and notes that it only takes effect on Linux.
+
 Routing is **explicit opt-in per game**: enabling the plugin never changes how an un-pinned
 game launches.
 

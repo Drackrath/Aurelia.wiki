@@ -227,8 +227,9 @@ a process boundary, exactly like Steam invokes a compatibility tool.
   `toolmanifest.vdf` (first whitespace token, relative to the root). Falls back to
   `<root>/luxtorpeda`.
 - **Install** (`install`, `:186`): queries Codeberg's "latest release" endpoint
-  (`RELEASE_API`, `:18`), prefers a `.tar.gz` then `.tar.xz` asset (skipping
-  `.sha*` sidecars), wipes the plugin dir, downloads via
+  (`RELEASE_API`, `:18`), prefers a `.tar.gz`, then `.tar.xz`, then a plain
+  `.tar` asset (`pick_archive`; umu-launcher ships its zipapp as a plain `.tar`),
+  skipping `.sha*` sidecars, wipes the plugin dir, downloads via
   `crate::proton::download_to`, extracts via `crate::proton::extract_tarball`, and
   stamps the tag into `.aurelia_version` (`version_stamp`, `:50`).
 - **`ensure_installed`** (`:221`): a configured `custom` install is used as-is and

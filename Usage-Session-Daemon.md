@@ -42,6 +42,11 @@ easily. The daemon collapses that to a **single logon per daemon lifetime**.
   invocation **auto-spawns** one and then connects.
 - **Opt out.** Set `AURELIA_NO_DAEMON=1` to force a command to run standalone (its own
   one-off logon), bypassing the daemon entirely.
+- **Logs follow the caller.** Logs a forwarded command produces are sent back to its
+  terminal at the caller's `-v` level, not the daemon's. A verbose `play` also receives the
+  daemon's own background activity (reconnects, heartbeats, liveness probes), prefixed
+  `[daemon] `, so a launch problem caused by the shared session is visible. The daemon's own
+  stderr stays at the level it was started with.
 - **Login/logout** performed through the daemon update its shared session in place, so
   subsequent commands immediately use the new (or cleared) credentials.
 

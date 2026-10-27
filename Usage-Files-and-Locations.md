@@ -14,7 +14,7 @@ Aurelia stores its data under the user config directory (override it with
 | `images/` | Cached cover/header artwork (`<APP_ID>_library.jpg`). |
 | `info_cache/` | Cached `info` metadata (`<APP_ID>.<LANGUAGE>.<COUNTRY>.json`), TTL via `AURELIA_INFO_CACHE_TTL` (default 6h). |
 | `tag_names.<LANGUAGE>.json` | Cached store tag names for a language, used to label `info` tags. |
-| `logs/` | Per-launch event logs. |
+| `logs/` | Per-launch session folders (`events.jsonl`, `summary.json`, `command.txt`, the effective env, and a native game's `stdout.log`/`stderr.log`), plus `wine_<appid>.log` with Proton/Wine's stderr. |
 
 The OS keyring entry is stored under service `aurelia`, account `session-key`. Deleting it
 makes an encrypted `session.json` unreadable. Run `aurelia login` again to create a new

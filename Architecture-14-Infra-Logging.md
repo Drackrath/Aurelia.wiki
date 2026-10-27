@@ -4,7 +4,8 @@ The `src/infra/logging/` module is Aurelia's logging and observability layer. It
 covers four distinct concerns that happen to share a directory:
 
 1. **Process-wide tracing** for the CLI binary (`cli.rs`): `stderr`-bound,
-   verbosity-tunable `tracing` setup.
+   verbosity-tunable `tracing` setup, plus the daemon's per-request **output relay**
+   (`relay.rs`).
 2. **Per-launch session directories** (`session.rs`): a unique on-disk folder
    per game launch holding all artifacts (events, summary, effective env,
    command, stdout/stderr logs).
@@ -25,7 +26,8 @@ shared by every writer so no secret can reach disk through any path.
 | --- | --- |
 | `src/infra/mod.rs` | Declares `infra::runners` and `infra::logging`. |
 | `src/infra/logging/mod.rs` | Re-exports all submodules (`pub use ...::*`). Defines `SENSITIVE_KEY_FRAGMENTS` and `redact_sensitive`. |
-| `src/infra/logging/cli.rs` | Global `tracing_subscriber` init for the `aurelia` binary, plus the `-v` → `EnvFilter` mapping. |
+| `src/infra/logging/cli.rs` | Global `tracing_subscriber` init for the `aurelia` binary (`init_cli_logging`) and the daemon (`init_daemon_logging`), plus the `-v` → `EnvFilter` mapping. |
+| `src/infra/logging/relay.rs` | Per-request output relay for daemon-forwarded commands: task-local `Relay`, child stdio piping (`child_stdio`, `attach`), and the `[daemon]` watch. |
 | `src/infra/logging/session.rs` | `LaunchSession`, `LaunchSessionId`, artifact path helpers and writers, the `Launch*` data models, env-sanity checks. |
 | `src/infra/logging/event_log.rs` | `EventLogger`, `LogEvent`, `LogLevel`: JSONL event stream. |
 | `src/infra/logging/wine_capture.rs` | `StartupMilestone`, `detect_startup_milestone`, `classify_graphics_evidence`: analyzes captured runner log text. |
@@ -58,20 +60,59 @@ then falls back to a `-v`-derived directive set:
 | `RUST_LOG` | next | Conventional fallback (`cli.rs:44`) |
 | `-v` count | lowest | `default_directives(verbosity)` (`cli.rs:53`) |
 
-`default_directives` (`cli.rs:53-60`) progressively unmutes the chatty Steam
-networking crates. The documented motivation (`cli.rs:1-15`) is that the old
-flat `info` setup hid `steam-vent` `debug` logs, making a stalled Steam RPC look
-like a silent hang:
+`default_directives` keeps the default quiet (warnings and errors only, so
+progress chatter like session restore and cloud sync stays behind `-v`) and
+progressively unmutes the chatty Steam networking crates. The original motivation
+is that a flat `info` setup hid `steam-vent` `debug` logs, making a stalled Steam
+RPC look like a silent hang:
 
 | `-v` count | Directive |
 | --- | --- |
-| `0` | `info,steam_vent=warn,steam_vent_proto=warn` |
+| `0` | `warn` |
 | `1` | `debug,steam_vent=info,steam_vent_proto=info` |
 | `2` | `debug,steam_vent=debug,steam_vent_proto=debug` |
 | `3+` | `trace` |
 
 This subscriber is the *process-wide* logger. It is unrelated to per-launch
 files, which are written directly to disk by the session/event writers below.
+
+### Daemon logging and the output relay: `relay.rs`
+
+A command forwarded to the [session daemon](Architecture-13-Daemon) runs inside the
+daemon process, whose own stdio goes nowhere useful. Without a relay, the requester
+would see neither the command's tracing events (logged at the *daemon's*
+verbosity) nor a launched game's output (inherited from the daemon). Issue #34.
+
+- **`init_daemon_logging(verbosity)`** replaces `init_cli_logging` for a bare
+  `aurelia daemon`. It installs the daemon's own `stderr` layer plus two sets of
+  layers, one per verbosity level `0..=3` (`MAX_VERBOSITY`):
+  - **relay layers** (`RelayScope::Request`): pass an event only when it fires
+    inside a request whose requester's `-v` count (capped at 3) equals the
+    layer's level, and that level's `default_directives` enable it. Output is
+    plain text (no ANSI) written via `RelayWriter` to the request's stderr.
+  - **daemon-watch layers** (`RelayScope::Daemon`): pass events raised *outside*
+    any request (reconnects, liveness, heartbeats) when some watcher wants that
+    level. `DaemonWatchWriter` sends them to watchers, prefixed `[daemon] `.
+  `RelayFilter::max_level_hint` returns `None` so the per-task decision is never
+  cached away by callsite interest.
+- **Per request** (`server.rs`): the daemon parses the requester's argv for its
+  `-v` count, builds a `Relay` whose sink feeds the request's captured-output
+  channel (holding only a *weak* sender, so a game outliving the request can't
+  keep the connection open), and runs the command inside `relay::scoped`. The
+  relay is a `tokio::task_local!`, so events from tasks the command spawns with
+  `tokio::spawn` (e.g. hyper/h2 connection tasks) are not relayed.
+- **`watch_daemon`**: a verbose `play` (`-v` or more) also subscribes to the
+  daemon's own output for the request's lifetime (`DaemonWatch` guard). Direct
+  `stdout`/`stderr` writes the daemon makes outside a request are broadcast to
+  watchers too (`broadcast_daemon_output`, called from `core/output.rs`).
+- **Child processes**: launchers set a game's stdio with `child_stdio()` and
+  wrap the spawned child with `attach()`. Below `-v` the output is discarded
+  (`Stdio::null`). With `-v` it is piped and pumped by plain threads into the
+  relay (inside a daemon request) or inherited (local run, `LOCAL_VERBOSITY`).
+  The pump threads drain to EOF even after the request ends, so a game is never
+  blocked or SIGPIPE'd on a full pipe. Where a launcher writes the output to a
+  file instead (native session `stdout.log`/`stderr.log`, Proton's
+  `WINE_LOG_OUTPUT`), the file wins and nothing is relayed.
 
 ---
 

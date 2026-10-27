@@ -11,6 +11,12 @@ handshake, while the game itself is still launched **directly** by Aurelia (neve
 installed, Aurelia uses this in-Wine runtime for the DRM/Steamworks handshake (subject to the
 [policy](#steam-integration-policy) below).
 
+> **Linux only.** The runtime runs Steam under a Proton/Wine runner, whose binaries are Linux
+> executables that Windows can't start. On Windows, `steam-runtime install`, `repair` and
+> `login` stop before downloading or touching a prefix, and `play --steam-mode runtime` is
+> refused. Use your installed Steam client with `play --steam` instead. `steam-runtime
+> status` shows a `Supported here: no` line on such hosts (`"supported"` in `--json`).
+
 > **New here?** See **[WINDOWS_STEAM_RUNTIME.md](Windows-Steam-Runtime)** for the exact
 > step-by-step setup recipe, machine requirements (Vulkan + a DXVK/vkd3d runner), caveats,
 > and troubleshooting. The rest of this section is the command reference.

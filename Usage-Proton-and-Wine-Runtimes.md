@@ -23,6 +23,14 @@ The **global default** runtime is used when a game has no per-game version
 ([`config game`](Usage-Configuration#config-game)) set. **Installing a runtime makes it the new default** (the
 "last downloaded" rule). Change it explicitly with [`proton default`](#proton-default).
 
+> **Linux only.** Proton and Wine runners are Linux binaries. On Windows, where games run
+> natively, `proton install` refuses with an explanation and downloads nothing, while
+> `proton list` and `proton default` still work but print a note.
+
+> **Matching CPU architecture.** Releases that ship an ARM64 build beside the x86_64 one
+> (e.g. GE-Proton 11's `…-aarch64.tar.gz`) get the build for your host: an x86_64 host
+> never downloads the ARM64 tarball, and an arm64 host prefers it.
+
 ## `proton list`
 
 List installable runtimes (Valve + GE, the latter fetched from GitHub) alongside what's
@@ -49,7 +57,9 @@ aurelia proton list --json
 ## `proton install`
 
 Download and install a runtime by name, then set it as the global default. GE builds are
-fetched/extracted directly. An official Proton name installs via Steam (with streamed
+fetched/extracted directly and installed under the **release name** (e.g.
+`compatibilitytools.d/GE-Proton11-11`), even when the tarball's own top folder is named
+differently (`GE-Proton11-11-x86_64`), so `proton default`/`uninstall` find it by that name. An official Proton name installs via Steam (with streamed
 progress, like [`install`](Usage-Installation-and-Maintenance#install)).
 
 ```text

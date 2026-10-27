@@ -59,6 +59,7 @@ sub-bullets below jump straight to a command.
   - [`enable` / `disable`](Usage-Installation-and-Maintenance#enable--disable)
 - [Launching](Usage-Launching)
   - [`play`](Usage-Launching#play)
+  - [`launch-targets`](Usage-Launching#launch-targets)
   - [`running`](Usage-Launching#running)
   - [`stop`](Usage-Launching#stop)
 - [Depots & branches](Usage-Depots-and-Branches)

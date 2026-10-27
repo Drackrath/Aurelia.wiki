@@ -8,7 +8,7 @@ Launch a game and wait for it to exit. Requires an active session. If Steam Clou
 enabled, saves are synced down before launch and up afterward.
 
 ```text
-aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-n | -u] [-x <PATH> | -X] [-N]
+aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] [-n | -u] [-x <PATH> | -X] [-N]
 ```
 
 | Option | Description |
@@ -16,6 +16,8 @@ aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-n | -u] [-x <PATH> | -X] [-N]
 | `-p, --proton <PROTON>` | Force a specific Proton/Wine runner (Linux only). Implies a Windows target. |
 | `-w, --windows` | Run the Windows executable directly with no Proton/Wine layer. **Windows hosts only**: rejected on Linux, where a Windows `.exe` can't be run natively. |
 | `-s, --steam` | Launch with real Steam integration so Steamworks/DRM work. Prefers the host Steam client (Proton's `lsteamclient` bridge, started silently if not running). When no host Steam is installed it falls back to the [Windows Steam runtime](Usage-Windows-Steam-Runtime) inside Wine. Without it, the game runs standalone. Implied for Family-Shared games, which require Steam to authorise the borrowed licence. The host-vs-in-Wine choice is configurable, see [`config steam-runtime-policy`](Usage-Windows-Steam-Runtime). |
+| `-t, --platform <PLATFORM>` | Run this installed build for this launch: `linux` (native) or `windows` (via Proton on Linux), overriding auto-detection. See [`launch-targets`](#launch-targets). `linux` can't be combined with `--proton`. |
+| `-m, --steam-mode <STEAM_MODE>` | Steam integration for a Windows build, for this launch only: `runtime` (in-Wine Steam), `host` (bridge to host Steam) or `none` (standalone). Overrides the configured [Steam-runtime policy](Usage-Windows-Steam-Runtime#steam-integration-policy). `host` implies `--steam`, `none` turns it off. |
 | `-n, --native-engine` | Route this launch through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only). Installs the plugin on first use. Conflicts with `--proton`/`--windows`. |
 | `-u, --umu` | Wrap this launch through the [umu-launcher](Usage-umu-launcher-Plugin) plugin (Proton via `umu-run`, Linux only). Installs the plugin on first use. Combine with `--proton` to pick the Proton build umu runs. Conflicts with `--windows`/`--native-engine`. |
 | `-x, --script <PATH>` | Wrap this launch with a specific [launch script](Usage-Launch-Scripts), overriding the per-game config and the auto-detected script. |
@@ -25,7 +27,10 @@ aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-n | -u] [-x <PATH> | -X] [-N]
 Platform behavior:
 
 - **On Windows**, games always run natively (there is no Proton/Wine layer), so plain
-  `aurelia play <APP_ID>` works and `--windows` is implied.
+  `aurelia play <APP_ID>` works and `--windows` is implied. The Linux-only flags are
+  refused up front with an explanation: `--proton`, `--platform linux`,
+  `--steam-mode runtime`, `--umu` and `--native-engine`. For Steamworks/DRM, use
+  `--steam` with your installed Steam client.
 - **On Linux**, native Linux builds run directly. Windows builds run through Proton/Wine.
   Use `--proton <ver>` to pin a specific runner (see `config protons` for available names).
   The launch entry is chosen by the **installed depot**: Aurelia picks the executable that
@@ -56,6 +61,50 @@ aurelia play 1245620                 # native on Windows / auto on Linux, standa
 aurelia play 1245620 --windows       # Windows host: force native execution
 aurelia play 1245620 --proton experimental   # Linux: pin a Proton version
 aurelia play 1245620 --steam         # real Steam integration (host, else in-Wine runtime)
+aurelia play 1245620 --platform linux        # Linux: run the native build
+aurelia play 1245620 --steam-mode runtime    # Linux: this launch via the in-Wine Steam
+aurelia play 1245620 -v              # show progress/debug logs while it launches
+```
+
+With `-v`, `play` logs each launch step (library scan, DRM check, runner, prefix, the final
+command). When the command runs through the [session daemon](Usage-Session-Daemon), it also
+shows the daemon's own activity (reconnects, heartbeats), prefixed `[daemon]`. The game's own
+stdout/stderr are saved per launch, see [Files & locations](Usage-Files-and-Locations).
+
+---
+
+## `launch-targets`
+
+List the ways an installed game can be launched: each installed build (native Linux /
+Windows) and, for a Windows build, each Steam mode, with the `play` flags that select it and
+which one plain `play` would pick. Requires an active session.
+
+```text
+aurelia launch-targets <APP_ID> [-s] [--json]
+```
+
+| Option | Description |
+| --- | --- |
+| `-s, --steam` | Compute the default as for `play --steam`. |
+
+Targets are `linux`, `windows-runtime`, `windows-host` and `windows-standalone`. A target
+that can't run yet names what it needs (`build`, `steam-runtime` or `host-steam`). On Windows
+only `windows-host` and `windows-standalone` are listed, since neither the Linux build nor
+the in-Wine runtime can run there.
+
+```text
+Launch targets for Example Game (* = default):
+   windows-runtime      (needs steam-runtime)
+ * windows-host         aurelia play 1245620 --platform windows --steam-mode host
+   windows-standalone   aurelia play 1245620 --platform windows --steam-mode none
+```
+
+JSON: `{ "app_id", "targets": [{ "id", "platform", "steam_mode", "flags", "available",
+"missing", "default" }] }`.
+
+```bash
+aurelia launch-targets 1245620
+aurelia launch-targets 1245620 --steam --json
 ```
 
 ---

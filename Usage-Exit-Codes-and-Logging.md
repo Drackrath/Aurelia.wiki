@@ -53,12 +53,20 @@ command that needs a session reports **why** (for example `rate_limited` with it
 
 ## Logging
 
-Increase verbosity with `-v`/`-vv`/`-vvv` (see [Global behavior](Usage-Global-Behavior)), or with
-the `RUST_LOG` environment variable, e.g.:
+Without flags, only warnings and errors are logged (to stderr). Increase verbosity with
+`-v`/`-vv`/`-vvv` (see [Global behavior](Usage-Global-Behavior)), or with the `RUST_LOG`
+environment variable. The variable applies to a command run in its own process, so bypass the
+daemon:
 
 ```bash
-RUST_LOG=debug aurelia play 1245620
+aurelia play 1245620 -v
+AURELIA_NO_DAEMON=1 RUST_LOG=debug aurelia play 1245620
 ```
 
 Retries of rate-limited or failed web requests are logged as warnings, so they show up
 without `-v`.
+
+A launched game's own output is not printed to the terminal. Each launch saves it under
+`~/.config/Aurelia/logs/`: a native game's stdout/stderr go to the launch's session folder
+(`<session>/stdout.log`, `stderr.log`), and Proton/Wine's stderr goes to
+`wine_<appid>.log`. See [Files & locations](Usage-Files-and-Locations).

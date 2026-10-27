@@ -200,9 +200,13 @@ tasks, then loops accepting connections and spawning a `handle(stream)` task per
      `mpsc` channel) into `C_STDOUT`/`C_STDERR` frames (`src/daemon/server.rs:134-153`).
    - `spawn_stdin_pump`: reads `C_STDIN`/`C_STDIN_EOF` frames and feeds them to the
      command's stdin (`src/daemon/server.rs:157-178`).
-4. The command runs via `crate::output::scoped(ctx, crate::run_argv(argv))`
-   (`src/daemon/server.rs:204-205`). `run_argv` (`src/main.rs:831`) is the **same** entry
-   point local execution uses, and `OutputCtx` routes its stdio into the socket.
+4. The command runs via `crate::output::scoped(ctx, relay::scoped(relay, crate::run_argv(argv)))`.
+   `run_argv` is the **same** entry point local execution uses, and `OutputCtx` routes its
+   stdio into the socket. The `Relay` (built by `output_relay` from the requester's `-v`
+   count) sends the command's tracing events and a launched game's piped output to the same
+   socket, at the requester's verbosity. A verbose `play` additionally holds a
+   `watch_daemon` guard so the daemon's own background events reach it, prefixed
+   `[daemon] `. See [Logging: the output relay](Architecture-14-Infra-Logging#daemon-logging-and-the-output-relay-relayrs).
 5. `super::maybe_refresh_after(&argv)` (`src/daemon/mod.rs:364`): if the command was
    `login`/`logout` (and not a read-only `--health`/`--reconnect`), invalidate and
    re-establish the shared session immediately so the next request sees the new/cleared

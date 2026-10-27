@@ -62,7 +62,7 @@ Top-level CLI struct: `Cli` at `src/main.rs:36`. The `Command` enum is at
 | Global flag | Definition | Effect |
 |---|---|---|
 | `--json` | `src/main.rs:41` | Emit results (and errors) as JSON on stdout |
-| `-v`/`--verbose` (repeatable) | `src/main.rs:46` | Raise log verbosity and unmute the Steam networking stack. `RUST_LOG`/`AURELIA_LOG` override |
+| `-v`/`--verbose` (repeatable) | `src/cli.rs` | Default logs warnings/errors only. `-v` adds progress/debug, `-vv`/`-vvv` unmute the Steam networking stack. Forwarded commands are logged at the caller's level via the daemon relay. `RUST_LOG`/`AURELIA_LOG` override for local runs |
 
 A bare `aurelia` (no subcommand) prints an ASCII banner + full long help
 (`print_banner_and_help`, `src/main.rs:712`).

@@ -116,6 +116,10 @@ aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--js
 | `-r, --steam-runtime <auto\|on\|off>` / `-m, --steam-prefix-mode <shared\|per-game>` | Per-game [Windows Steam runtime](Usage-Windows-Steam-Runtime) settings. |
 | `--clear` | Reset **all** of this game's per-game settings to defaults. |
 
+On Windows, the Linux-only settings (`--proton`, `--platform linux`, `--native-engine`,
+`--umu`, `--steam-runtime on`, `--steam-prefix-mode`) are still saved, since a config may be
+shared with a Linux machine, but a note says they only take effect on Linux.
+
 `aurelia config clear-games [-y]` resets the per-game settings of **every** game (`-y, --yes`
 skips the confirmation).
 

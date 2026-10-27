@@ -13,6 +13,9 @@ This guide is the exact, tested setup. For the command reference, see the
 > bridges to your host Steam client and needs none of the setup below. The in-Wine
 > runtime is for machines **without** a host Steam client.
 
+> **Linux hosts only.** On Windows, Aurelia uses your installed Steam client instead; the
+> `steam-runtime install|repair|login` commands refuse there.
+
 ---
 
 ## The recipe

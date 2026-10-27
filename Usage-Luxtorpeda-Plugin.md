@@ -9,6 +9,10 @@ when you enable the feature and opt a game in, Aurelia downloads the client on t
 `~/.config/Aurelia/plugins/luxtorpeda` and invokes it over a process boundary, the same way
 Steam invokes a compatibility tool. The binary therefore stays lean.
 
+> **On Windows** `aurelia luxtorpeda install` refuses (there is nothing to run it on) and
+> `play --native-engine` is rejected. `config game <id> --native-engine` still saves the setting, for a config
+> shared with a Linux machine, and notes that it only takes effect on Linux.
+
 Routing is **explicit opt-in per game**: enabling the plugin never changes how an
 un-pinned game launches.
 
