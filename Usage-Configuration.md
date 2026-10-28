@@ -46,6 +46,30 @@ aurelia config presence online          # appear online to friends
 aurelia config presence offline --json  # back to invisible; {"chat_presence":"offline"}
 ```
 
+## `config install-resume`
+
+View or set whether the [session daemon](Usage-Session-Daemon) resumes interrupted installs
+from the [install backlog](Usage-Installation-and-Maintenance#install-backlog) when it starts.
+
+```text
+aurelia config install-resume [manual|auto] [--json]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `manual` (default) | Backlog entries wait for [`install resume`](Usage-Installation-and-Maintenance#install-resume). |
+| `auto` | When the daemon starts, it resumes `interrupted` entries one after another. Entries you paused or stopped wait. |
+
+Each entry gets at most 3 automatic attempts, counted when the attempt starts, so an install
+that keeps failing (for example not logged in, or a full drive) is left alone after the third
+daemon start. A manual `install resume` resets the count. The `--json` output is
+`{ "install_resume": "manual" | "auto" }`.
+
+```bash
+aurelia config install-resume          # print the current setting
+aurelia config install-resume auto     # resume interrupted installs on daemon start
+```
+
 ## `config language`
 
 View or set the default **Steam API language name** used for store text and achievement

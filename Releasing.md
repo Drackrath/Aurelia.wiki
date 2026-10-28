@@ -129,6 +129,25 @@ gh release create v0.1.1 \
 
 Or upload the files manually under **Releases → Draft a new release** on GitHub.
 
+### Checksums and signatures
+
+The release workflow hashes every asset into `SHA256SUMS` and signs that file with
+[Sigstore](https://www.sigstore.dev/) keyless signing (`cosign sign-blob`, using the
+workflow's GitHub OIDC identity, so there is no key to manage). It attaches `SHA256SUMS`,
+`SHA256SUMS.sig` and `SHA256SUMS.pem` to the release. A release built by hand should do the
+same, or say that it is unsigned.
+
+Users verify a download with:
+
+```bash
+sha256sum --ignore-missing -c SHA256SUMS
+cosign verify-blob SHA256SUMS \
+  --signature SHA256SUMS.sig \
+  --certificate SHA256SUMS.pem \
+  --certificate-identity-regexp '^https://github\.com/Drackrath/Aurelia/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ---
 
 ## 5. (Optional) Other artifacts
@@ -192,6 +211,8 @@ looks up the latest release, and `AUR_HOST` to use a different remote.
 - [ ] Assets renamed to the Heroic convention (§3)
 - [ ] `git tag vX.Y.Z` pushed
 - [ ] GitHub release created with all assets attached
+- [ ] `SHA256SUMS`, `SHA256SUMS.sig` and `SHA256SUMS.pem` attached, and `sha256sum -c SHA256SUMS` passes on the downloaded assets
+- [ ] Release notes list the PR number for each change
 - [ ] (If bundling) Heroic `RELEASE_TAGS` / `downloadAurelia()` updated to the new tag
 - [ ] AUR packages updated with `scripts/aur-push.sh` (§7)
 - [ ] `aurelia --version` of the release build matches the tag

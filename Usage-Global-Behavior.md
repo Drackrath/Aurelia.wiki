@@ -71,6 +71,9 @@
   `~/.config/Aurelia` by default. Set **`AURELIA_CONFIG_DIR`** to relocate them, useful for
   an embedding driver (e.g. Heroic) that needs Aurelia's state isolated from a user's
   standalone install.
+- **`AURELIA_CDN_CONCURRENCY`:** how many chunk requests a depot download keeps in flight
+  (default 16, clamped to 1–64). See
+  [Download behaviour](Usage-Installation-and-Maintenance#download-behaviour).
 - **`AURELIA_DIAGNOSE_INSTALL=1`:** opt-in diagnostic mode for the
   [Windows Steam runtime](Usage-Windows-Steam-Runtime) install/repair flow, which runs the installer
   with verbose `WINEDEBUG` and captures output to a timestamped log under
@@ -78,3 +81,39 @@
 
 `<APP_ID>` is the numeric Steam application id (visible via `aurelia list`, or find one with
 [`search`](Usage-Store-and-Discovery#search)).
+
+## `capabilities`
+
+Describe this build for a driver that wants to feature-detect instead of pinning a version.
+
+```text
+aurelia capabilities [COMMAND PATH…] [--json]
+```
+
+Without a path, `--json` prints one line with:
+
+| Field | Contents |
+| --- | --- |
+| `name`, `version`, `os`, `arch` | The build. |
+| `schema` | The `--json` contract version (also on every `result` line, see [Exit codes](Usage-Exit-Codes-and-Logging)). |
+| `global_flags` | Flags every command accepts (`--json`, `--verbose`). |
+| `commands` | Every visible command with its `flags`, `args` and nested `subcommands`. |
+| `events` | Every `event` name Aurelia can emit. |
+| `errors` | Every error `type` with its `exit_code` and `hint`. |
+| `features` | Behaviour flags don't reveal, e.g. `login.qr.stdin_control`, `login.qr.result_line`, `result.schema`. |
+
+With a command path (`aurelia capabilities config game`) it describes that command: its
+`about` text, `args`, `subcommands` with their descriptions, and every flag with `long`,
+`short`, `value` (the value name, `null` for a plain switch), `values` (allowed choices),
+`required` and `help`. An unknown path fails with `"type": "not_found"` and names the valid
+choices at that level.
+
+Without `--json` the same information is printed as a PowerShell-style list, followed by a
+table of error types (overview) or flags (command path). The command runs offline and never
+starts the daemon, so it always describes the binary you called.
+
+```bash
+aurelia capabilities
+aurelia --json capabilities | jq '.errors'
+aurelia capabilities install resume
+```

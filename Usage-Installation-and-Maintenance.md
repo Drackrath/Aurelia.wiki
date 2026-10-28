@@ -23,6 +23,15 @@ If `--platform` is omitted, the available platforms are detected and the first o
 chosen (printed as `Auto-selected platform: ...`). Progress is streamed to the terminal, and
 the command exits non-zero if the download fails.
 
+Before downloading, `install` checks that the target drive has room for the game. If not, it
+fails with `"type": "disk_full"` (exit 85) and downloads nothing. A drive that fills up
+during the download ends the install the same way, at once rather than after trying every
+CDN host. See [Exit codes](Usage-Exit-Codes-and-Logging).
+
+Every install is recorded in the [install backlog](#install-backlog) before it starts
+downloading and removed when it finishes, so an install that is paused, stopped or cut short
+can be resumed later from what is already on disk.
+
 The install folder under `steamapps/common` comes from the app's `installdir`. If that name
 is not a single plain folder name (empty, `.`, `..`, or containing a path separator), the
 game is installed into `_` instead, so an install can never be written outside
@@ -56,36 +65,156 @@ aurelia install 1245620 --platform windows
 
 Installs run inside the [session daemon](Usage-Session-Daemon), so they continue in the
 background even if the foreground command is interrupted (Ctrl+C detaches the client but
-does **not** cancel the download). Use [`install stop`](#install-list--install-stop) to
-cancel, or [`install list`](#install-list--install-stop) to see what's running.
+does **not** cancel the download). Use [`install pause`](#install-pause--install-stop) or
+[`install stop`](#install-pause--install-stop) to end it, or
+[`install list`](#install-list) to see what's running and what's waiting.
 
-## `install list` / `install stop`
+## Install backlog
 
-Manage in-flight installs running in the daemon.
+The backlog keeps every install that hasn't finished, in `install_backlog.json` in the
+[config directory](Usage-Files-and-Locations), so it survives daemon and machine restarts.
+An install is written to it **before** it downloads anything and removed when it finishes.
+
+| State | How an install gets there | Resumed automatically? |
+| --- | --- | --- |
+| `interrupted` | It ended without finishing: a network or server error, the daemon or the machine stopping, or a crash. | Yes, with [`config install-resume auto`](Usage-Configuration#config-install-resume). |
+| `paused` | [`install pause`](#install-pause--install-stop). | No. Only by [`install resume`](#install-resume). |
+| `aborted` | [`install stop`](#install-pause--install-stop). | No. Only by [`install resume`](#install-resume). |
+
+Each entry remembers the options the install was started with (platform, library, whether it
+is a DLC, `--restart-steam`), how far it got, and for `interrupted` entries the last error and
+its type.
+
+### `install list`
 
 ```text
 aurelia install list [--json]
-aurelia install stop <APP_ID> [--json]
 ```
 
-`install list` shows each install in progress with its app id, byte progress, percentage
-and status (`No installs in progress.` when idle). With `--json` it emits an array of
-`{ "app_id", "name", "downloaded_bytes", "total_bytes", "percent", "status", "is_downloading" }`.
+Shows the installs running in the daemon (state `running`) and then the backlog entries, each
+with its app id, state, byte progress, percentage and name (plus the last error for an
+`interrupted` entry). Prints `No installs in progress or in the backlog.` when both are empty.
 
-`install stop <APP_ID>` signals the running install for that app to abort. With `--json` it
-emits `{ "event": "stopping", "app_id" }`, or `{ "event": "not_found", "app_id" }` if no
-matching install is active (e.g. the daemon isn't running or the download already finished).
+With `--json` it emits an array of
+`{ "app_id", "name", "state", "downloaded_bytes", "total_bytes", "percent", "status", "is_downloading" }`.
+Backlog entries also carry `"platform"`, `"library"`, `"error_type"`, `"added_at"` and
+`"updated_at"` (Unix seconds). `status` is the live status text for a running install and the
+last error for an `interrupted` one.
 
 ```bash
 aurelia install list
 aurelia install list --json
-aurelia install stop 1245620
 ```
 
-> Stopping reaches a running install only when it shares the daemon with the `stop`
-> command (the normal path, since commands auto-forward to the daemon). A foreground
-> install started in a separate process (e.g. with the daemon disabled) can't be stopped
-> from another process.
+### `install pause` / `install stop`
+
+```text
+aurelia install pause <APP_ID> [--json]
+aurelia install stop  <APP_ID> [--json]
+```
+
+Both end a running install cleanly and keep the files already on disk. `pause` leaves it in
+the backlog as `paused`, `stop` as `aborted`. Neither is resumed automatically. The install
+command itself then exits with `"type": "cancelled"` (exit 83), and its message says how to
+continue (`aurelia install resume <APP_ID>`).
+
+With `--json` the command emits `{ "event": "pausing" | "stopping", "app_id" }`. If the app is
+not downloading but is in the backlog, its state is changed instead and a result line is
+printed: `{ "event": "result", "schema": 1, "app_id", "state": "paused" | "aborted" }` (use
+this to keep an `interrupted` entry from being auto-resumed). If it is neither,
+`{ "event": "not_found", "app_id" }`.
+
+```bash
+aurelia install pause 1245620
+aurelia install stop 1245620 --json
+```
+
+> Pausing or stopping reaches a running install only when it shares the daemon with the
+> command (the normal path, since commands auto-forward to the daemon). A foreground install
+> started in a separate process (e.g. with `AURELIA_NO_DAEMON=1`) can't be reached from
+> another process.
+
+### `install resume`
+
+```text
+aurelia install resume <APP_ID> [--json]
+aurelia install resume --all [--json]
+```
+
+| Option | Description |
+| --- | --- |
+| `-a, --all` | Resume every backlog entry, one after another. |
+
+Starts the install again with the options it was started with. Chunks already on disk are
+checked against their SHA-1 and kept, so only the missing part is downloaded (they show up
+as `reused_bytes` in the [progress output](#download-behaviour)). The game's **current**
+build is installed: a game that got an update while paused resumes against the new
+manifest, keeping every chunk the two builds share. The free-space check counts the bytes
+already on disk.
+
+A single resume behaves exactly like `install`. With `--all`, a failure is reported as
+`{ "event": "result", "schema": 1, "app_id", "ok": false, "type", "error" }` and the next
+entry is started. The command then exits with the error type of the last failure. An app
+that isn't in the backlog fails with `"type": "not_found"`.
+
+```bash
+aurelia install resume 1245620
+aurelia install resume --all
+```
+
+### `install forget`
+
+```text
+aurelia install forget <APP_ID> [--delete-files] [--json]
+```
+
+| Option | Description |
+| --- | --- |
+| `-d, --delete-files` | Also delete the install's partial files. |
+
+Removes an entry from the backlog (it must not be downloading). By default the partial
+files stay on disk. `--delete-files` deletes the install's own folder under
+`steamapps/common`, but refuses (and removes nothing) when the folder is unknown, when the
+entry is a DLC (its folder is the base game's), or when the folder belongs to a finished
+install (an `appmanifest_<APP_ID>.acf` exists). With `--json`:
+`{ "event": "result", "schema": 1, "app_id", "status": "forgotten", "deleted": <path or null> }`.
+
+```bash
+aurelia install forget 1245620
+aurelia install forget 1245620 --delete-files
+```
+
+## Download behaviour
+
+Installs, updates, verifies and workshop downloads share one download engine:
+
+- **Content servers.** Aurelia asks Steam for up to 20 content servers near you and orders
+  them least loaded first. China-only servers and proxies are skipped.
+- **Host pools.** Each depot downloads from a pool of 4 servers, spreading chunk requests
+  across them. A failed chunk is retried up to 5 times with a growing pause (0.2 s up to
+  3 s) on another server in the pool, and a server that fails 3 times in a row is set aside
+  until it succeeds again. Only when the whole pool fails does the depot move on to the next
+  4 servers.
+- **Parallel files.** Files are downloaded in parallel, with up to 16 chunk requests in
+  flight for the whole depot. Set `AURELIA_CDN_CONCURRENCY` (1–64) to change that, e.g. lower
+  it on a slow or shared connection. Decryption, decompression and the SHA-1 checks run on
+  all CPU cores.
+- **Timeouts.** A content server gets 10 s to connect and 30 s between bytes, so a stalled
+  request is retried elsewhere instead of hanging the install.
+- **Reuse.** Data already on disk is SHA-1 checked chunk by chunk and kept when it matches,
+  which is what makes [`install resume`](#install-resume) and [`verify`](#verify) cheap.
+
+With `--json`, progress is a stream of single-line events on **stderr**:
+
+```json
+{"event":"progress","state":"downloading","bytes_downloaded":4455272044,"reused_bytes":0,"total_bytes":13995815854,"percent":31.8,"depot_id":1145361,"depot_bytes_downloaded":4455272044,"depot_total_bytes":11406885121,"depot_percent":39.1,"speed_bps":11715211,"eta_seconds":758,"file":"Downloading depot 1145361"}
+```
+
+`bytes_downloaded` counts everything in place so far, including `reused_bytes`, the part
+found on disk. `speed_bps` and `eta_seconds` count network bytes only and are averaged over
+the last 5 seconds, so a resume that first re-checks gigabytes from disk doesn't report a
+misleading speed. `state` is `queued`, `downloading`, `verifying` or `moving`. The final
+`{"event":"result",…}` line goes to stdout.
 
 ## `libraries`
 
@@ -126,7 +255,8 @@ lists pinned games separately, never as "update available".
 ## `verify`
 
 Verify the integrity of an installed game's files, re-downloading any that are missing or
-corrupt. Progress is streamed.
+corrupt. Progress is streamed, with intact data counted in `reused_bytes` (see
+[Download behaviour](#download-behaviour)).
 
 ```bash
 aurelia verify 1245620

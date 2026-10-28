@@ -36,10 +36,11 @@ Concretely, the daemon provides:
   `src/daemon/mod.rs:295`).
 - **Long-running work that survives the client**: installs and game launches run *inside*
   the daemon process, so a quick CLI invocation can kick them off and a later, separate
-  invocation can list/stop them. `install list` / `install stop`
-  (`src/main.rs:2350`, `src/main.rs:2388`) read a process-global `active_installs()`
-  registry. Because installs run in the daemon, that registry lives in the daemon and is
-  visible to every forwarded `install list`/`install stop` call.
+  invocation can list/pause/stop them. `install list`, `install pause` and `install stop`
+  (`src/commands/install.rs`) read a process-global `active_installs()` registry. Because
+  installs run in the daemon, that registry lives in the daemon and is visible to every
+  forwarded call. Unfinished installs are also kept on disk in the install backlog
+  (`aurelia::library::backlog`, `install_backlog.json`), which outlives the daemon.
 
 `AURELIA_NO_DAEMON` (env var) opts an invocation out of all of this and forces local
 execution (`src/main.rs:812`).
@@ -185,7 +186,13 @@ process that invoked `aurelia`), with all three std streams sent to null
 `run_server()` (`src/daemon/server.rs:68-112`) binds the endpoint, spawns three background
 tasks, then loops accepting connections and spawning a `handle(stream)` task per connection:
 
-- `tokio::spawn(state.ensure_session())`: establish the shared session in the background.
+- `tokio::spawn(state.ensure_session())`: establish the shared session in the background,
+  then `auto_resume_installs()`: with `config install-resume auto`, resume the backlog's
+  `interrupted` entries (`backlog::auto_resumable`, at most `MAX_AUTO_ATTEMPTS` = 3 each,
+  counted by `backlog::bump_auto_attempts` before each attempt) through
+  `commands::resume_entries`. It runs under an `InflightGuard`, so the upgrade watcher
+  doesn't restart the daemon mid-download, and in an `OutputCtx` whose output is discarded
+  (no client is attached).
 - `tokio::spawn(state.liveness_loop())`: keep it alive (probe + reconnect, see §3.4).
 - `tokio::spawn(watch_for_upgrade(...))`: self-restart on binary change.
 

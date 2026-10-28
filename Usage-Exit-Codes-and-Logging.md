@@ -4,15 +4,26 @@
 
 ## Exit codes
 
-Since v0.1.37-2, every failure is classified into an **error type**, and two types get their
-own exit code so scripts can react without parsing messages:
+Every failure is classified into an **error type**, and the types a script typically
+branches on get their own exit code, so it can react without parsing messages:
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Success. |
 | `75` | `rate_limited`: Steam (or another server) is throttling requests. Wait before retrying. (`EX_TEMPFAIL`) |
 | `77` | `auth_required`: no usable session. Run `aurelia login`. (`EX_NOPERM`) |
+| `80` | `login_denied`: a QR sign-in was declined in the Steam Mobile app. |
+| `81` | `login_expired`: a scanned QR code expired before approval. |
+| `82` | `timeout`: a QR login reached its `--timeout`. |
+| `83` | `cancelled`: the operation was stopped on request (a QR `cancel`, `install pause`/`install stop`). |
+| `84` | `input_closed`: a `--json` driver closed stdin while Aurelia waited on it. |
+| `85` | `disk_full`: no space or quota left on the target drive. |
+| `86` | `offline`: no network route or DNS, or Steam is unreachable and Aurelia fell back to its cached library. |
 | `1` | Any other failure. |
+
+`aurelia capabilities` lists every error type with its exit code and hint, see
+[Global behavior](Usage-Global-Behavior#capabilities). The QR login outcomes are described in
+[Authentication](Usage-Authentication#qr-outcomes).
 
 Clap's own argument errors (an unknown flag, a missing value) keep clap's usual exit code
 `2`.
@@ -45,7 +56,20 @@ streams such as `install`):
 | `network_timeout` | A timeout, a refused connection, or Steam reporting it is busy or unavailable. | check connectivity and retry |
 | `source_changed` | Steam changed the shape of a response. | Steam changed a response shape; update Aurelia |
 | `auth_required` | Not logged in, invalid credentials, or the stored session could not be restored. | run `aurelia login` |
+| `login_denied` | A QR sign-in was declined after scanning, or Steam dropped the scanned session. | the sign-in was declined; run `aurelia login` again |
+| `login_expired` | A scanned QR code expired before it was approved. | approve sooner after scanning; run `aurelia login` again |
+| `timeout` | A QR login reached its `--timeout`. | raise --timeout or retry |
+| `cancelled` | Stopped on request: a QR `cancel` line, or a paused or stopped install. | |
+| `input_closed` | A `--json` driver closed stdin while Aurelia waited on it. | keep stdin open while a --json command waits |
+| `disk_full` | The OS reported no space or quota left (`ENOSPC`, `EDQUOT`, Windows `ERROR_DISK_FULL`), or `install`'s free-space check failed. | free space on the target drive or pick another `--library` |
+| `offline` | No network route or DNS (network unreachable, host unreachable, DNS lookup failed), or Steam is unreachable and only cached data is available. A refused connection or a timeout stays `network_timeout`. | no network connection; reconnect and retry |
 | `unknown` | Anything not classified above. | |
+
+Commands that end with a `{"event":"result",…}` line (`install`, `workshop install`, the QR
+login, `install pause`/`stop` on a backlog entry, `install forget`) report a failure in that
+line, with the same `type`, `error` and `hint` fields, instead of a separate error line.
+Every result line carries `"schema": 1`, the version of the `--json` contract. It goes up
+only when an existing field changes meaning or is removed. Added fields don't change it.
 
 When the [session daemon](Usage-Session-Daemon) could not restore the stored session, a
 command that needs a session reports **why** (for example `rate_limited` with its

@@ -93,8 +93,10 @@ appmanifest (StateFlags=2) is written via `write_appmanifest`
 #### Phase 1: Manifest (per app, then per depot)
 
 - Content servers are fetched **once** for all depots: `get_content_servers(cell_id)`
-  (`src/steam_client/install.rs:506`, defined `content.rs:60`). It filters the
-  `ContentServerDirectory.GetServersForSteamPipe` response to `SteamCache`/`CDN` hosts.
+  (`src/steam_client/content.rs`). It asks
+  `ContentServerDirectory.GetServersForSteamPipe` for up to 20 servers, keeps the
+  `SteamCache`/`CDN` ones, drops China-only servers and proxies (`steam_china_only`,
+  `use_as_proxy`), and sorts the rest by `weighted_load`, least loaded first.
 - Per depot, the **manifest request code** is obtained:
   `get_manifest_request_code` (`src/steam_client/install.rs:734`, defined `content.rs:85`).
   This authorises fetching the depot manifest from a CDN. A `0` code is logged as a warning
@@ -112,33 +114,57 @@ appmanifest (StateFlags=2) is written via `write_appmanifest`
 
 #### Phase 3: Chunks (fetch → decrypt → decompress → write)
 
-A `steam_cdn::CDNClient` is constructed per host (`src/steam_client/install.rs:782`) and the
-download is delegated to `CDNClient::download_depot`
-(`src/steam_client/install.rs:816`, defined `vendor/steam-cdn/src/cdn/mod.rs:121`). Each CDN
-host is tried until one succeeds (`src/steam_client/install.rs:752`).
+`download_depot_to_with_hosts` (`src/steam_client/install.rs`) walks the sorted host list in
+pools of `HOST_POOL_SIZE` (4). For each pool it fetches every host's CDN auth token, builds a
+`steam_cdn::CDNClient::with_servers(pool)` and calls `CDNClient::download_depot`
+(`vendor/steam-cdn/src/cdn/mod.rs`). Only if that fails does it try the next pool. Before
+each pool it resets the depot's progress counters to their values when the depot started,
+because the next attempt re-verifies whatever is already on disk. The loop returns at once
+on a stop/pause (`TypedError` `cancelled`) or a full disk (`disk_full`). Retrying another
+host can't fix either. When every pool fails, the last CDN error is kept in the message and
+its kind (`cdn_error_kind`) in the error type.
 
-Inside `download_depot`:
+Inside the CDN client (`vendor/steam-cdn/src/cdn/inner.rs`):
 
-1. Fetch & deserialize the depot manifest (`vendor/steam-cdn/src/cdn/mod.rs:145`), decrypting
-   the filename table with the depot key if encrypted
-   (`vendor/steam-cdn/src/cdn/mod.rs:202`). The manifest's uncompressed size is reported back
-   through the `on_manifest` callback (`mod.rs:149`).
-2. Iterate the manifest's files (`mod.rs:153`), creating parent dirs and calling
-   `file.download(...)` for each non-empty file (`mod.rs:165`).
-3. `DepotFile::download` (`vendor/steam-cdn/src/cdn/manifest/file.rs:114`) pre-allocates the
-   output file to its final size (`file.rs:138`), then downloads chunks concurrently
-   (semaphore, default 4, `file.rs:123`). Per chunk it supports **partial-resume skip**
-   (`file.rs:166`) and **verify-mode SHA-1 re-check** (`file.rs:181`), fetches the chunk via
-   `get_chunk` (`file.rs:212`), then seeks to the chunk offset and writes it
-   (`file.rs:229-234`).
-4. Each chunk is **decrypted (AES-256-CBC, IV extracted from the blob) and decompressed** by
-   `decrypt_and_decompress` (`vendor/steam-cdn/src/cdn/depot_chunk/mod.rs:10`): the payload is
-   LZMA (`VZ`), Zstandard (`VSZ`), or a single-entry ZIP
-   (`vendor/steam-cdn/src/cdn/depot_chunk/mod.rs:16-29`).
+- `InnerClient` holds the pool, a per-server strike count and a round-robin cursor.
+  `pick_index` takes the next server with fewer than `BENCH_STRIKES` (3) strikes, or the
+  least-failing one when all are benched. A success removes a strike, a failure adds one.
+- `get_with_failover` sends a request to the picked server and checks the HTTP status.
+  `get_chunk` retries a chunk up to `CHUNK_ATTEMPTS` (5) times across the pool, with
+  `backoff` (200 ms doubling to a 3 s cap). Only transfer errors retry (`retryable`:
+  request, HTTP status, network, decompress, EOF). I/O errors, a full disk among them, fail
+  at once. The manifest fetch (`get_manifest_bytes`) uses the same failover.
+- The HTTP client sets a 10 s connect timeout and a 30 s read timeout, so a stalled request
+  turns into a retry instead of a hang.
 
-Progress callbacks `on_progress` (bytes, `src/steam_client/install.rs:786`) and
-`on_manifest` (depot total, `:797`) mutate the shared `DownloadState`. An `abort_signal`
-(`AtomicBool`) supports cancellation (`src/steam_client/install.rs:811`).
+Inside `download_depot` (`vendor/steam-cdn/src/cdn/mod.rs`):
+
+1. Fetch & deserialize the depot manifest, decrypting the filename table with the depot key
+   if encrypted. The manifest's uncompressed size is reported through `on_manifest`.
+2. Create directories and symlinks first, in manifest order.
+3. Download regular files concurrently (`try_for_each_concurrent`), all sharing one
+   `Semaphore` of `download_concurrency()` permits (16 by default, `AURELIA_CDN_CONCURRENCY`,
+   clamped 1–64), so many small files keep the connection as busy as one large file.
+4. `ManifestFile::download` (`vendor/steam-cdn/src/cdn/manifest/file.rs`) pre-allocates the
+   output file, then spawns a `ChunkJob` per chunk as its own Tokio task (wrapped in
+   `AbortOnDrop`, so a failing file cancels its remaining chunks). A job takes a permit,
+   checks the bytes already on disk against the chunk's SHA-1 (`on_disk`) and, on a match,
+   reports them as reused and skips the fetch. Otherwise it fetches the chunk through
+   `get_chunk`. Running jobs as tasks spreads decryption, decompression and hashing over all
+   cores. The file's writer receives finished chunks in offset order and writes them.
+5. Each chunk is **decrypted (AES-256-CBC, IV extracted from the blob) and decompressed** by
+   `decrypt_and_decompress` (`vendor/steam-cdn/src/cdn/depot_chunk/mod.rs`): the payload is
+   LZMA (`VZ`), Zstandard (`VSZ`), or a single-entry ZIP.
+
+Progress uses the `steam_cdn::ProgressFn` callback, `Fn(bytes, reused)`, fired by each chunk
+job when its data arrives (or is found on disk), not when the writer gets to it, so the
+counters don't jump when an early slow chunk releases a batch. Aurelia's callback adds to
+`DownloadState::downloaded_bytes` and the depot counter, and to `reused_bytes` for reused
+data. `on_manifest` sets the depot total. `drive_progress` (`src/commands/common.rs`) turns
+the state into `progress` events whose `speed_bps`/`eta_seconds` come from `RateTracker`, a
+5 s sliding window over network bytes only (`bytes_downloaded − reused_bytes`). An
+`abort_signal` (`AtomicBool`) supports pause/stop: jobs check it before and after taking a
+permit, and the writer stops at the next chunk.
 
 #### Completion (security/manifest finalisation)
 

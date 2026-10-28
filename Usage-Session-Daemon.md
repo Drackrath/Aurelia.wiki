@@ -49,6 +49,11 @@ easily. The daemon collapses that to a **single logon per daemon lifetime**.
   stderr stays at the level it was started with.
 - **Login/logout** performed through the daemon update its shared session in place, so
   subsequent commands immediately use the new (or cleared) credentials.
+- **Installs live in the daemon.** A forwarded `install` keeps running if its client goes
+  away, and `install list`/`pause`/`stop` from another terminal reach it. With
+  [`config install-resume auto`](Usage-Configuration#config-install-resume) the daemon also
+  resumes `interrupted` backlog installs once its session is up, in the background, and it
+  doesn't restart itself for a binary upgrade while one runs.
 
 ```bash
 aurelia daemon                       # start the shared-session server (run once)

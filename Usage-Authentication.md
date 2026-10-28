@@ -7,7 +7,7 @@
 Authenticate with Steam and persist the session.
 
 ```text
-aurelia login [-u <USERNAME>] [-p <PASSWORD>] [-g <GUARD_CODE>] [-c] [-q] [-o]
+aurelia login [-u <USERNAME>] [-p <PASSWORD>] [-g <GUARD_CODE>] [-c] [-q [-t <SECS>]] [-o]
 aurelia login -w [JSON]   # --web-token: store a browser web token (web-only access)
 aurelia login -H          # --health: report session status (no login)
 aurelia login -r          # --reconnect: rebuild the daemon's shared session
@@ -20,6 +20,7 @@ aurelia login -r          # --reconnect: rebuild the daemon's shared session
 | `-g, --guard <GUARD_CODE>` | Steam Guard code (email or mobile authenticator), supplied up front. |
 | `-c, --code` (alias `--pin`) | Enter the Steam Guard code **interactively** when prompted, instead of approving in the Steam Mobile app. Conflicts with `-g`. |
 | `-q, --qr` | Log in by **scanning a QR code** with the Steam Mobile app (no username/password needed). Conflicts with the credential options. |
+| `-t, --timeout <SECS>` | With `--qr`: give up after this many seconds without approval (default 600, at least 1). |
 | `-o, --openid` | Verify your identity **in the browser on the official Steam sign-in page** (OpenID). Identity-only, see below. Conflicts with the credential options. |
 | `-w, --web-token [JSON]` | Store a **browser web token** enabling the web-surface commands (inventory, wallet, market listings) without a client login. Pass the `clientjstoken` JSON as the value, or omit it to be prompted. See [Web-only access](#web-only-access---web-token). Conflicts with the other login options. |
 | `-H, --health` | Report current session status **without logging in** (see below). Conflicts with all login options. |
@@ -156,7 +157,12 @@ NDJSON lines on stdout/stdin:
   Accounts that use mobile-app approval instead emit
   `{"event":"guard_required","type":"device_confirmation"}`.
 - **QR:** `aurelia login --qr --json` streams `{"event":"qr_challenge","url":"https://s.team/…"}`
-  (re-emitted whenever Steam rotates the code). Render the URL as a QR and wait.
+  on stderr (re-emitted whenever Steam rotates the code). Render the URL as a QR and wait.
+  `{"event":"qr_scanned"}` follows once the phone has read it. stdin is the driver's
+  control channel: write a `cancel` line to stop. **Keep stdin open** while waiting, because
+  EOF also ends the login (a driver that started Aurelia with stdin closed gets
+  `input_closed` at once). The login always ends with exactly one result line on stdout,
+  see [QR outcomes](#qr-outcomes).
 - **OpenID:** `aurelia login --openid --json` emits `{"event":"openid_challenge","url":"https://steamcommunity.com/openid/login?…"}`, after which
   the driver opens the URL in a browser (Aurelia does not auto-open one in `--json` mode)
   and waits while the user signs in on the Steam page.
@@ -169,7 +175,7 @@ NDJSON lines on stdout/stdin:
   works where quoting is under control. `--web-token` always runs locally (never through
   the daemon), so the env var is reliably visible.
 - **Result:** password and QR logins end with `{"logged_in":true,"account":"<name>"}` on
-  success. `--openid` ends with
+  success (one line). A QR login then also prints its typed result line. `--openid` ends with
   `{"openid_verified":true,"steam_id":…,"matches_stored_session":true|false|null,"logged_in":false}`:
   `logged_in` is always `false` because the OpenID flow verifies identity without creating a
   session (`matches_stored_session` is `null` when no session is stored). Failures always end
@@ -187,13 +193,41 @@ The complete NDJSON event sequence a driver may observe, in order:
 | `{"event":"web_token_required","url":"…"}` | `--web-token` without a value. | Fetch `url` with the signed-in browser/webview session, write the JSON as one line to the child's **stdin**. |
 | `{"event":"guard_required","type":"email"\|"device"}` | A typed Steam Guard code is needed. | Read a code from the user, write it as one line to the child's **stdin**. |
 | `{"event":"guard_required","type":"device_confirmation"}` | The account approves via the Steam Mobile app. | Tell the user to approve in the app. The command then completes or times out. |
+| `{"event":"qr_scanned"}` | QR login, once the phone has read the code. | Tell the user to approve in the app. |
 | `{"logged_in":true,"account":"<name>"}` | Terminal: success (password/QR). | Done. The session is persisted. |
+| `{"event":"result","schema":1,"ok":…,"type":…}` | Terminal: every QR outcome, after `logged_in` on success. | Branch on `type`, see [QR outcomes](#qr-outcomes). |
 | `{"openid_verified":true,"steam_id":…,"logged_in":false}` | Terminal: success (`--openid`). | Identity verified. **No session was created**. |
 | `{"web_token_saved":true,"steam_id":…,"expires_at":…,"logged_in":…}` | Terminal: success (`--web-token`). | Web commands now work until `expires_at`. `logged_in` reflects whether a full client session also exists. |
 | `{"error":"…","type":"…"}` | Terminal: failure (non-zero exit). | Surface the error. Branch on `type` (e.g. wait on `rate_limited`). |
 
 In `--json` mode the username/password must be provided up front (no interactive prompt), and
 only the Guard code is exchanged over stdin.
+
+### QR outcomes
+
+A QR login ends with one `{"event":"result",…}` line on stdout, with its own exit code for
+each outcome. A failure line also carries `error` and, for most types, `hint`. No separate
+error line follows it.
+
+| `type` | Meaning | Exit code |
+| --- | --- | --- |
+| `approved` | Signed in (`"ok": true`, with `account` and `steam_id`). | 0 |
+| `login_denied` | Declined in the Steam Mobile app after scanning, or the scanned session was dropped by Steam. | 80 |
+| `login_expired` | The code was scanned but not approved before Steam expired it. | 81 |
+| `timeout` | No approval within `--timeout`. | 82 |
+| `cancelled` | The driver wrote `cancel` to stdin (any case, surrounding spaces ignored). | 83 |
+| `input_closed` | stdin reached EOF. | 84 |
+
+Any other failure (for example `offline` with no network, exit 86) uses the usual error
+type and exit code. An unscanned code that Steam expires is replaced silently and a new
+`qr_challenge` is emitted, so a login that is never scanned ends with `timeout`. The
+`cancel`/EOF control applies only with `--json`. Without it, `--timeout` and the exit codes
+still apply.
+
+```bash
+sleep 600 | aurelia --json login --qr --timeout 120     # keep stdin open, wait at most 120 s
+{ sleep 30; echo cancel; } | aurelia --json login --qr  # give up after 30 s from the driver
+```
 
 ### Session storage
 

@@ -10,7 +10,7 @@ aurelia <COMMAND> [OPTIONS]
 Run `aurelia --help` for a summary, or `aurelia <COMMAND> --help` for the options
 of a specific command. `--version` prints the build version.
 
-This reference matches **v0.1.38**.
+This reference matches **v0.1.41**.
 
 ## Contents
 
@@ -18,6 +18,7 @@ The reference is split into one page per area. Each page lists its commands, and
 sub-bullets below jump straight to a command.
 
 - [Global behavior](Usage-Global-Behavior)
+  - [`capabilities`](Usage-Global-Behavior#capabilities)
 - [Authentication](Usage-Authentication)
   - [`login`](Usage-Authentication#login)
   - [`logout`](Usage-Authentication#logout)
@@ -47,7 +48,12 @@ sub-bullets below jump straight to a command.
   - [`collections push` / `sync`](Usage-Collections#collections-push--sync)
 - [Installation & maintenance](Usage-Installation-and-Maintenance)
   - [`install`](Usage-Installation-and-Maintenance#install)
-  - [`install list` / `install stop`](Usage-Installation-and-Maintenance#install-list--install-stop)
+  - [Install backlog](Usage-Installation-and-Maintenance#install-backlog)
+  - [`install list`](Usage-Installation-and-Maintenance#install-list)
+  - [`install pause` / `install stop`](Usage-Installation-and-Maintenance#install-pause--install-stop)
+  - [`install resume`](Usage-Installation-and-Maintenance#install-resume)
+  - [`install forget`](Usage-Installation-and-Maintenance#install-forget)
+  - [Download behaviour](Usage-Installation-and-Maintenance#download-behaviour)
   - [`libraries`](Usage-Installation-and-Maintenance#libraries)
   - [`update`](Usage-Installation-and-Maintenance#update)
   - [`verify`](Usage-Installation-and-Maintenance#verify)
@@ -104,6 +110,7 @@ sub-bullets below jump straight to a command.
   - [`config show`](Usage-Configuration#config-show)
   - [`config protons`](Usage-Configuration#config-protons)
   - [`config presence`](Usage-Configuration#config-presence)
+  - [`config install-resume`](Usage-Configuration#config-install-resume)
   - [`config language`](Usage-Configuration#config-language)
   - [`config country`](Usage-Configuration#config-country)
   - [`config game`](Usage-Configuration#config-game)

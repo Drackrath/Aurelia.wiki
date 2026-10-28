@@ -11,6 +11,7 @@ Aurelia stores its data under the user config directory (override it with
 | Path | Contents |
 | --- | --- |
 | `session.json` | Persisted login session (refresh token). Encrypted with a key held in the OS keyring when one is available, otherwise plaintext with owner-only permissions. See [Session storage](Usage-Authentication#session-storage). |
+| `install_backlog.json` | The [install backlog](Usage-Installation-and-Maintenance#install-backlog): installs that are paused, stopped or interrupted, with the options they were started with and how far they got. Written atomically. |
 | `images/` | Cached cover/header artwork (`<APP_ID>_library.jpg`). |
 | `info_cache/` | Cached `info` metadata (`<APP_ID>.<LANGUAGE>.<COUNTRY>.json`), TTL via `AURELIA_INFO_CACHE_TTL` (default 6h). |
 | `tag_names.<LANGUAGE>.json` | Cached store tag names for a language, used to label `info` tags. |
