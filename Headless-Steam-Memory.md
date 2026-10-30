@@ -85,6 +85,14 @@ The same four runs, with `aurelia config steamrt3 both true`:
 ![Host steamrt3c Steam with Valve's UI](images/headless-steam-rt3-host-ui-timeline.png)
 ![Host steamrt3c Steam, headless](images/headless-steam-rt3-host-headless-timeline.png)
 
+### Steam on Windows
+
+Measured under Wine so far: the Windows build of Aurelia ran in the in-Wine Steam's prefix and
+started that Steam as its host Steam, with headless mode on. After a minute, signed in, it used
+**821 MB** (13 processes, including Wine's services). With Valve's UI the same Steam used about
+3.2 GB. Real Windows hasn't been measured yet. Windows shares one copy of `libcef` between
+Steam's browser processes, so Valve's UI likely costs less there than under Wine.
+
 ### While a game runs
 
 With Brawlhalla running through the headless in-Wine Steam, the Steam side stayed
