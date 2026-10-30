@@ -87,11 +87,54 @@ The same four runs, with `aurelia config steamrt3 both true`:
 
 ### Steam on Windows
 
-Measured under Wine so far: the Windows build of Aurelia ran in the in-Wine Steam's prefix and
-started that Steam as its host Steam, with headless mode on. After a minute, signed in, it used
-**821 MB** (13 processes, including Wine's services). With Valve's UI the same Steam used about
-3.2 GB. Real Windows hasn't been measured yet. Windows shares one copy of `libcef` between
-Steam's browser processes, so Valve's UI likely costs less there than under Wine.
+Measured on Windows 11 with `aurelia host-steam start`, two runs per mode, alternating. Idle Steam, signed in,
+started with `-silent`, no game running. The figures are the averages of the two runs, and the runs differed by
+less than 2.5 %.
+
+| Mode | Private working set | Commit | Processes | of which CEF (steamwebhelper) |
+|---|---:|---:|---:|---:|
+| Valve UI | **589 MB** | 1,033 MB | 8 | 526 MB (7 processes) |
+| Headless | **100 MB** | 221 MB | 3 | 41 MB (2 processes) |
+
+| | Saved by headless | Reduction |
+|---|---:|---:|
+| Private working set | 489 MB | 83 % |
+| Commit | 812 MB | 79 % |
+
+- **What's left headless:** `steam.exe` (about 56 MB), Aurelia's wrapper (under 1 MB) and one
+  `steamwebhelper.real.exe` (about 40 MB).
+- **Valve's UI:** most of it is one CEF renderer process, about 380 MB.
+- **Not counted:** `steamservice.exe`, about 5 MB in either mode. It is a Windows service and runs whether or not
+  Steam is open.
+
+**Real Windows vs Wine.** Valve's UI costs far less on Windows than under Wine: 589 MB against about 3.2 GB.
+Windows maps one shared copy of `libcef.dll` into all of Steam's browser processes. Under Wine each process loads
+its own copy (see [below](#why-the-in-wine-ui-is-so-expensive)). Headless mode still saves most of Steam's memory on
+Windows, but in absolute terms it saves about 0.5 GB there, against about 2.4 GB under Wine.
+
+**The first minute.** RAM sampled once a second from the start command:
+
+| Run | Signed in after | Peak (private WS) | After 60 s |
+|---|---:|---:|---:|
+| Valve UI, run 1 | 7.6 s | 771 MB at 30 s | 653 MB |
+| Valve UI, run 2 | 4.3 s | 771 MB at 32 s | 665 MB |
+| Headless, run 1 | 3.3 s | 109 MB at 21 s | 103 MB |
+| Headless, run 2 | 3.3 s | 107 MB at 16 s | 102 MB |
+
+Headless signs in faster and has no start-up spike: it stays within 10 MB of its settled value. Valve's UI peaks at
+about 770 MB about 30 s in, then settles about 180 MB lower.
+
+**While a game runs.** `aurelia play 1942280 --steam` (Brotato) started Steam headless and signed it in within
+4 s. Steam's own logs showed it serving the game: cloud sync at start and exit, Steam Input, the overlay and Workshop.
+The Steam side used **124 MB** of private working set: `steam.exe` 64 MB, CEF 40 MB, the overlay
+(`gameoverlayui64.exe`) 19 MB. The game itself used 402 MB.
+
+Turning headless off and starting Steam again put Valve's `steamwebhelper.exe`, `crash_reporter.cfg` and
+`steamui\index.html` back.
+
+**Under Wine.** Earlier, the Windows build of Aurelia ran in the in-Wine Steam's prefix and started that Steam as
+its host Steam, with headless mode on. After a minute, signed in, it used **821 MB** of PSS (13 processes,
+including Wine's services). With Valve's UI the same Steam used about 3.2 GB.
 
 ### While a game runs
 
@@ -148,3 +191,28 @@ Setup:
 - **Steam client:** build 1792618285.
 - **Runner:** in-Wine Steam under Proton Experimental (wine-11.0).
 - **OS:** Arch Linux, kernel 7.2.
+
+### On Windows
+
+```powershell
+aurelia config steam-headless true     # or false for Valve's UI
+aurelia host-steam start               # returns once signed in
+aurelia host-steam stop
+```
+
+Method:
+- **Metric:** Windows has no PSS. The totals add up each process's **private working set**, the "Memory" column
+  in Task Manager. It leaves out shared pages such as `libcef.dll`'s code, so it is lower than PSS would be.
+  **Commit** (private bytes) is shown next to it, because Windows trims the working sets of idle processes and
+  commit isn't affected by that. Compare the two modes with each other, not with the Linux PSS figures above.
+- **Source:** `Win32_PerfRawData_PerfProc_Process` (`WorkingSetPrivate`, `PrivateBytes`).
+- **Processes:** every `steam*.exe`, which includes the wrapper and `steamwebhelper.real.exe`, except
+  `steamservice.exe`.
+- **Sampling:** as on Linux, three samples 20 s apart from 90 s after `host-steam start` returned, averaged. Each
+  mode ran twice, alternating, from a stopped Steam.
+
+Setup:
+- **Date:** 2026-10-30.
+- **Steam client:** build 1792618285, interface language German.
+- **Aurelia:** 0.1.42-experimental.2 (`feat/steam-headless`, `dae3144`), release build.
+- **OS:** Windows 11 Education 25H2 (build 26200), Ryzen 5 5600, 16 GB RAM.

@@ -117,6 +117,9 @@ Steam starts with `-noverifyfiles` so it doesn't restore them. With
 Steam's tray icon stays visible on Windows. Don't open Steam from it while headless: there
 is no UI to show.
 
+On Windows 11, headless mode cut idle Steam from about 590 MB to about 100 MB (private working set), and Steam
+signed in within about 3 s: see [Headless Steam memory](Headless-Steam-Memory#steam-on-windows).
+
 ## Steam Linux Runtime 3 (optional)
 
 Each client can run on Steam Linux Runtime 3. Headless mode works with both settings.
