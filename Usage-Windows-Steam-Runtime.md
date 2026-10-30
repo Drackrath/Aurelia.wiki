@@ -91,8 +91,9 @@ aurelia config steam-runtime-policy [auto|on|off]   # view/set the global defaul
 
 The in-Wine Steam runtime is a real **Windows Steam client** and keeps its **own** login
 inside the master prefix, **separate from `aurelia login`** (which authenticates Aurelia's own
-CM session for the library/downloads). Aurelia never injects its session into the in-Wine
-client.
+CM session for the library/downloads). Aurelia doesn't pass its session to the in-Wine
+client, except in [headless mode](Headless-Steam-Setup): there is no login window, so each
+start signs the client in with your Aurelia account instead.
 
 - **First sign-in** happens when you run `steam-runtime install` (the Steam client starts:
   sign in there, including Steam Guard). The login persists in the master prefix.
@@ -104,7 +105,7 @@ client.
 
 The in-Wine client must be signed into an account that **owns/can access the game**, or the
 DRM/Steamworks handshake won't pass. That account is independent of the one `aurelia login`
-uses, though it's normally the same person.
+uses, though it's normally the same person. In headless mode it's the `aurelia login` account.
 
 ```bash
 aurelia steam-runtime status

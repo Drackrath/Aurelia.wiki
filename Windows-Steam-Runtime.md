@@ -42,7 +42,8 @@ aurelia play <WINDOWS_APPID>
 
 Steps 1–3 are one-time. After that, launching is just step 5. The in-Wine Steam keeps
 its own login in the master prefix and is started silently in the background for each
-launch that needs it (re-run `steam-runtime login` if that session ever expires).
+launch that needs it (re-run `steam-runtime login` if that session ever expires). In
+[headless mode](Headless-Steam-Setup) it signs in with your Aurelia login instead.
 
 ---
 
