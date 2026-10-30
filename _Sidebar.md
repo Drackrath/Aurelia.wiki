@@ -25,6 +25,8 @@
   - [Files & locations](Usage-Files-and-Locations)
   - [Exit codes & logging](Usage-Exit-Codes-and-Logging)
 - [Windows Steam Runtime](Windows-Steam-Runtime)
+- [Headless Steam setup (experimental)](Headless-Steam-Setup)
+- [Headless Steam memory](Headless-Steam-Memory)
 
 **Maintainers**
 - [Releasing](Releasing)
