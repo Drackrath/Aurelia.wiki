@@ -23,8 +23,8 @@ The release appears with all `aurelia_<os>_<arch>` assets attached. (Run the wor
 steps below are for local one-off builds or if you don't use CI.
 
 > The matrix uses GitHub-hosted **ARM runners** (`ubuntu-24.04-arm`, `windows-11-arm`) for the
-> arm64 targets, which are free on public repos. macOS uses `macos-13` (Intel) and `macos-14` (Apple
-> Silicon).
+> arm64 targets, which are free on public repos. Since v0.2.0 the matrix has no macOS jobs, so
+> releases ship Linux and Windows binaries only.
 
 ---
 
@@ -47,7 +47,8 @@ Use semantic versions and a `v`-prefixed tag (`v0.1.1`). That tag is what Heroic
 
 ## 2. Build the binaries
 
-Aurelia targets **Linux first, Windows too** (macOS optional). Build each target in release
+Aurelia targets **Linux first, Windows too**. Since v0.2.0, releases don't include macOS
+binaries (a plain `cargo build --release` on a Mac still works). Build each target in release
 mode. The simplest reliable path is to build natively on each OS in CI. Cross-compiling from
 one host also works with the right toolchains.
 
@@ -57,8 +58,6 @@ one host also works with the right toolchains.
 | Linux ARM64 | `aarch64-unknown-linux-gnu` | `cargo build --release --target aarch64-unknown-linux-gnu` |
 | Windows x86-64 | `x86_64-pc-windows-msvc` | `cargo build --release --target x86_64-pc-windows-msvc` |
 | Windows ARM64 | `aarch64-pc-windows-msvc` | `cargo build --release --target aarch64-pc-windows-msvc` |
-| macOS x86-64 *(opt.)* | `x86_64-apple-darwin` | `cargo build --release --target x86_64-apple-darwin` |
-| macOS ARM64 *(opt.)* | `aarch64-apple-darwin` | `cargo build --release --target aarch64-apple-darwin` |
 
 The binary lands at `target/<triple>/release/aurelia` (`aurelia.exe` on Windows). Install a
 target first with `rustup target add <triple>`. Cross-compiling Linux needs the matching
@@ -79,8 +78,7 @@ errors with `failed to find tool "x86_64-linux-gnu-gcc"`. Two ways around it:
   `winget install zig.zig` (or scoop/choco) and `cargo install --locked cargo-zigbuild`, then
   `cargo zigbuild --release --target x86_64-unknown-linux-gnu`. The VS Code tasks
   `Release (zig): …` and `Release: Cross-build from Windows (zig)` wrap this (Windows targets
-  build natively, Linux targets via zig). macOS targets additionally need the macOS SDK
-  (e.g. via osxcross / `SDKROOT`).
+  build natively, Linux targets via zig).
 - **Native builds / CI**: the most reliable path. Build each target on its own OS, or let a
   GitHub Actions matrix do it (one job per runner OS). Recommended for actual releases.
 
@@ -99,8 +97,6 @@ can fetch it unmodified:
 | Linux ARM64 | `aurelia_linux_arm64` |
 | Windows x86-64 | `aurelia_windows_x86_64.exe` |
 | Windows ARM64 | `aurelia_windows_arm64.exe` |
-| macOS x86-64 | `aurelia_macOS_x86_64` |
-| macOS ARM64 | `aurelia_macOS_arm64` |
 
 ```bash
 # example, Linux x86-64
@@ -108,8 +104,9 @@ cp target/x86_64-unknown-linux-gnu/release/aurelia aurelia_linux_x86_64
 chmod +x aurelia_linux_x86_64
 ```
 
-> Keep the OS token exactly as `linux`, `windows`, or `macOS` and the arch token as `x86_64` or
-> `arm64`. Heroic matches these strings literally.
+> Keep the OS token exactly as `linux` or `windows` and the arch token as `x86_64` or `arm64`.
+> Heroic matches these strings literally. Releases since v0.2.0 have no `aurelia_macOS_*`
+> assets, so Heroic on macOS finds no Aurelia binary to download.
 
 ---
 

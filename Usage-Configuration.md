@@ -46,6 +46,29 @@ aurelia config presence online          # appear online to friends
 aurelia config presence offline --json  # back to invisible; {"chat_presence":"offline"}
 ```
 
+## `config persona-wait`
+
+View or set how long [`user`](Usage-Friends-and-Chat#user) waits for Steam's live answer
+(online status, current game). Run with no argument to print the current value.
+
+```text
+aurelia config persona-wait [<SECONDS>] [--json]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `<SECONDS>` | 1 to 300. Default `30`. |
+
+`user` asks Steam again every 3 seconds and stops as soon as Steam answers, so this is only a
+ceiling. It matters for users Steam never answers for (for example some offline friends): their
+lookup takes the full wait. The `--json` output is `{ "persona_wait_secs": <n> }`. New in
+v0.2.0.
+
+```bash
+aurelia config persona-wait          # print the current wait
+aurelia config persona-wait 5        # give up after 5 seconds
+```
+
 ## `config install-resume`
 
 View or set whether the [session daemon](Usage-Session-Daemon) resumes interrupted installs

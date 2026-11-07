@@ -15,6 +15,10 @@ announces it on demand. Presence **defaults to offline**, which is an *invisible
 you appear offline to friends but still sync your friends list and receive messages. Change
 it with [`config presence`](Usage-Configuration#config-presence).
 
+Since v0.2.0 a connection announces a given presence **once**. Steam ignores friend lookups
+for 10 to 20 seconds after each announcement, so repeating it on every `user` or `chat open`
+made those lookups time out.
+
 A `<STEAMID>` below is a friend's **SteamID64**, the 17-digit id shown by [`friends`](#friends).
 
 ### User identifiers
@@ -42,14 +46,19 @@ aurelia friends [--json]
 
 The text view is a `STATUS / STEAMID / NAME / GAME` table, where `STATUS` is the persona
 state (`online`, `offline`, `busy`, `away`, `snooze`, `looking to trade`, `looking to
-play`). The `--json` output is an array of `{ "steam_id", "relationship", "persona_name",
+play`, or `invisible` for your own invisible presence). The `--json` output is an array of `{ "steam_id", "relationship", "persona_name",
 "persona_state", "game_app_id", "game_name" }` (only accepted friends, `relationship` 3,
 are listed. `persona_state` is the raw EPersonaState integer).
 
 Through the [`daemon`](Usage-Session-Daemon#daemon) the roster is served from a background watcher that keeps it
 live as Steam pushes friend/persona updates, so a call **right after the daemon starts** may
-be briefly empty until the initial list arrives. Run it again a moment later. Standalone it
-does a short best-effort collection over a fresh connection.
+be briefly empty or have friends without a name until the initial data arrives. The watcher
+asks Steam again for friends still without a name every 5 seconds for about 30 seconds after
+startup, and it follows the daemon to a new connection after a reconnect. Standalone it does
+a short best-effort collection over a fresh connection.
+
+Steam often answers a friend lookup with only the name. Since v0.2.0 Aurelia keeps a
+friend's last known status and game in that case instead of showing them as offline.
 
 ```bash
 aurelia friends
@@ -74,6 +83,12 @@ ban. Private profiles show less. The `--json` output is the full profile object:
 `{ "steam_id", "persona_name", "profile_url", "avatar_url", "visibility", "privacy_state",
 "is_public", "is_limited", "ban_expires", "created", "real_name", "location", "headline",
 "summary", "persona_state", "game_app_id", "game_name", "last_logoff", "sources" }`.
+
+Online status and current game come from a live lookup. `user` asks Steam every 3 seconds
+until it answers, for up to [`config persona-wait`](Usage-Configuration#config-persona-wait)
+seconds (default 30). Users Steam never answers for, for example some offline friends, take
+that long, and their status then comes from the public profile. `user me` shows the
+presence your session announced (`invisible` or `online`).
 
 ```bash
 aurelia user me
@@ -171,7 +186,8 @@ Send a direct message to a friend.
 aurelia chat send <STEAMID> <MESSAGE>...
 ```
 
-All words after the SteamID form the message (quote it to be safe). The `--json` output is
+All words after the SteamID form the message (quote it to be safe). Messages are sent flagged
+as BBCode, as the official clients send them. The `--json` output is
 `{ "steamid", "sent", "server_timestamp", "modified_message" }` (`modified_message` is set
 only when Steam rewrites the text, e.g. applying bbcode).
 
@@ -212,7 +228,8 @@ aurelia chat open <STEAMID> [--json]
 ```
 
 In plain mode it prints `them: <text>` for incoming messages, `me (sent elsewhere): <text>`
-for messages you sent from another device, and a typing indicator. With `--json` it becomes
+for messages you sent from another device, a typing indicator when the friend types (not when
+you type on another device), and `* <steamid> sent a game invite` for game invites. With `--json` it becomes
 an **NDJSON event stream** for front-ends, reading message text from stdin lines and
 emitting one event per line:
 
@@ -222,6 +239,8 @@ emitting one event per line:
 | `{"event":"message","from":<steamid>,"text":"…","timestamp":<unix>}` | A message arrived from the friend. |
 | `{"event":"echo","to":<steamid>,"text":"…","timestamp":<unix>}` | A message you sent from another device. |
 | `{"event":"typing","from":<steamid>,"timestamp":<unix>}` | The friend is typing. |
+| `{"event":"game_invite","from":<steamid>,"text":"…","timestamp":<unix>}` | The friend sent a game invite (since v0.2.0). |
+| `{"event":"other","with":<steamid>,"entry_type":<n>,"local_echo":<bool>,"text":"…"\|null,"timestamp":<unix>}` | Any other chat entry type, with Steam's raw `EChatEntryType` value (since v0.2.0). Plain mode doesn't print these. |
 | `{"event":"error","message":"…"}` | A send failed. |
 | `{"event":"closed","with":<steamid>}` | Terminal: the session ended. |
 
@@ -233,4 +252,42 @@ connection.
 aurelia chat open 76561198042323314
 echo "brb" | aurelia chat open 76561198042323314      # send one line, then exit on EOF
 aurelia chat open 76561198042323314 --json            # NDJSON event stream
+```
+
+## `chat invite`
+
+Invite a friend into a game that is **already running** on your account.
+
+```text
+aurelia chat invite <STEAMID> -a <APP_ID> [-c <CONNECT>] [--json]
+```
+
+| Option | Description |
+| --- | --- |
+| `-a, --app <APP_ID>` | The game to invite to. It must be the game your account is playing right now. |
+| `-c, --connect <CONNECT>` | Optional connect string the game uses to join you. |
+
+Steam takes an invite's game from the session that is playing it, so the game has to be
+running first: started from the Steam client, the in-Wine Steam, or
+[`play <APP_ID> --steam`](Usage-Launching#play) (`--steam` is implied for Family-Shared
+games). Aurelia reads Steam's playing-session state
+for your account and then:
+
+| Your account | Result |
+| --- | --- |
+| Is playing `<APP_ID>` | The invite is sent through that session. |
+| Is playing a different game | Refused: Steam would attach the other game. Invite to that app instead. |
+| Isn't playing anything | Refused: start the game first. |
+| State unknown (Steam sent none) | Refused: try again in a few seconds. |
+
+Aurelia never reports a game as playing to send an invite, so it can't take over the game
+session of your Steam client. A game started by `play` **without** `--steam` doesn't register a
+game session with Steam, so you can't invite into it. Steam keeps no record of sent invites
+(they don't appear in [`chat history`](#chat-history)), so only the friend can confirm one
+arrived. Invites to offline friends may be dropped by Steam. The `--json` output is
+`{ "steamid", "app_id", "sent": true }`.
+
+```bash
+aurelia chat invite 76561198042323314 --app 1942280
+aurelia chat invite 76561198042323314 -a 730 -c "+connect_lobby 109775241050000001"
 ```

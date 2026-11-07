@@ -244,7 +244,13 @@ The canonical session lives in `DaemonState`/`Slot` (`src/daemon/mod.rs:62-90`):
 
 `ensure_session` (`src/daemon/mod.rs:144-186`) restores the session from the stored token
 only when needed (`Slot::is_current`), double-checked under the write lock. On success it
-also (idempotently) starts the friends watcher. `shared_restored_client`
+also starts the friends watcher. Since v0.2.0 `spawn_watcher` replaces any watcher still
+running and clears the roster on every restore, because each restore opens a new connection
+and the old watcher would stay tied to the old one. When the watcher returns
+`WatcherEnd::LoggedOff`, the daemon calls `drop_session(session_id)`, which invalidates the
+slot only if that session is still current, so the next command reconnects. At startup
+(`server.rs`) the daemon calls `use_stable_logon_id` with its config folder and socket path
+(see [03, Logon IDs](Architecture-03-Steam-Client-Core#logon-ids)). `shared_restored_client`
 (`src/daemon/mod.rs:277`) is the daemon-side replacement for the CLI's `restored_client()`:
 it returns a `SteamClient::from_shared(connection)` (a cheap Arc-backed clone over the one
 live connection, **no logon**), or an unauthenticated client if no session exists.

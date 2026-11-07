@@ -83,6 +83,30 @@ to it. See [Session storage](Usage-Authentication#session-storage).
 > twice (e.g. `user <friend name>`, `wishlist <friend name>`) could lose their connection
 > mid-call. The daemon now records the timestamp after the restore.
 
+### Logon IDs
+
+Steam tells the sessions of one account apart by a **logon ID** sent at logon. When a new
+session logs on with the same ID from the same public IP, Steam ends the older one
+(`LogonSessionReplaced`, EResult 34). Before v0.2.0 every Aurelia logon sent the same ID, so a
+standalone command, a second Aurelia daemon (for example one bundled with Heroic) or
+`aurelia login` logged the daemon out, and its friends, chat or cloud calls failed with
+"closed connection".
+
+Since v0.2.0:
+
+- The daemon logs on with a **stable** logon ID derived from its config folder and socket
+  path. A restarted daemon replaces only its own earlier session. `aurelia account` shows it
+  as `DaemonLogonID`.
+- Every other Aurelia process logs on with its own **random** ID, so standalone commands run
+  next to the daemon without logging it out.
+- If Steam still ends the daemon's session, the daemon drops it and reconnects on the next
+  command. It doesn't reconnect right away, so two sessions can't keep replacing each other.
+- `session.json` is only rewritten when the token changes, so a standalone command no longer
+  makes the daemon log on again.
+
+Aurelia builds older than v0.2.0 still send the shared ID. Update copies bundled with other
+launchers so they stop logging each other out.
+
 ## `kill`
 
 Terminate **every** running aurelia process, including the session daemon. Useful after

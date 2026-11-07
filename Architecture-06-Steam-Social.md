@@ -59,12 +59,17 @@ user message them. `web_session.rs` is the bridge to the web-only Steam APIs.
 
 Steam pushes two messages that the module folds into the `Roster`:
 
-- `CMsgClientFriendsList` → `apply_friends_list` (`:226`). A non-incremental
-  message is a full snapshot (roster cleared first). Relationship `0` removes an
-  entry. Any other relationship upserts while preserving known persona fields.
-- `CMsgClientPersonaState` → `apply_persona_state` (`:251`). Fills display name,
-  online status, and current game. An empty incoming name never clobbers a known
-  one. App id `0` clears the in-game fields.
+- `CMsgClientFriendsList` → `apply_friends_list`. A non-incremental message is a
+  full snapshot: entries absent from it are dropped, and entries still in it keep
+  their persona fields (since v0.2.0; it used to clear the roster). Relationship
+  `0` removes an entry. Any other relationship upserts while preserving known
+  persona fields.
+- `CMsgClientPersonaState` → `apply_persona_state`. Fills display name, online
+  status, and current game, but only from fields Steam actually sent
+  (`has_persona_state()`, `has_game_played_app_id()`, `has_game_name()`). Replies
+  to `CMsgClientRequestFriendData` usually carry just the name, and reading the
+  missing status as 0 used to mark every friend offline. An empty incoming name
+  never clobbers a known one. App id `0` clears the in-game fields.
 
 Both are pure functions over `&mut Roster`, covered by unit tests at
 `src/steam_client/friends.rs:555` onward.
@@ -87,7 +92,7 @@ is used for *announcing your own* presence, see section 5.
 | --- | --- | --- |
 | `request_friend_data(ids)` | `:338` | Fire-and-forget `CMsgClientRequestFriendData`. Responses arrive async as persona-state messages |
 | `drain_persona_data(...)` | `:365` | Internal helper that requests persona data in chunks and drains each response burst before the next. Shared by the watcher and the snapshot helper |
-| `run_friends_watcher(roster)` | `:405` | Long-lived: announces presence, recovers the logon burst, then loops on `CMsgClientFriendsList` / `CMsgClientPersonaState` streams, re-requesting persona data whenever the friends list changes. Used by the daemon |
+| `run_friends_watcher(roster)` | | Long-lived: announces presence, recovers the logon burst, then loops on `CMsgClientFriendsList` / `CMsgClientPersonaState` / `CMsgClientPlayingSessionState` / `CMsgClientLoggedOff` streams. Re-requests persona data in chunks whenever the friends list changes, and re-requests friends without a name every 5 s, 6 times, after startup (Steam ignores requests for a while after the presence announcement). A dropped (lagged) notification no longer ends the loop. Returns `WatcherEnd::LoggedOff(eresult)` when Steam ends the session, or `WatcherEnd::StreamsClosed`. Used by the daemon |
 | `collect_friends(wait)` | `:469` | One-shot bounded snapshot for standalone (non-daemon) CLI use. Best-effort, sorted by persona name (None last) then SteamID64 |
 
 ### SteamID resolution
@@ -147,6 +152,8 @@ imported at `src/steam_client/chat.rs:10`). History uses the `FriendMessages`
 | `chat_client()` | `:47` | Builds a `ChatClient` over a **clone** of the shared connection (steam-vent multiplexes jobs over one connection, so the clone is cheap). The caller must hold the returned client for the chat session's lifetime because the event stream is type-tied to it |
 | `send_chat_message(target, message)` | `:57` | Validates the target SteamID64, calls `ChatClient::send_message`, returns a `SentMessage` |
 | `recent_chat_messages(target, count)` | `:73` | Sends `CFriendMessages_GetRecentMessages_Request` and maps the response. Steam returns most-recent-first |
+| `invite_to_game(target, app_id, connect)` | | Since v0.2.0. Reads the account's playing-session state (`fetch_playing_session`), checks it with `check_invite`, then sends `CMsgClientInviteToGame`. Steam takes the invite's game from the session that plays it, so only an app already running on the account is allowed. It never sends `CMsgClientGamesPlayed` |
+| `playing_session()` / `fetch_playing_session()` | | The last `CMsgClientPlayingSessionState` (`playing_app`, `playing_blocked`) Steam pushed for this connection. Steam sends it once at logon; the watcher's logon drain and its stream keep it, and `fetch_playing_session` waits up to 3 s if it's unknown |
 
 A notable detail in `recent_chat_messages`: `FriendMessage` carries only the
 **32-bit account id** of the sender, so the code masks its own SteamID64 to the
@@ -232,7 +239,7 @@ startup.
 
 | Method | Location | Behaviour |
 | --- | --- | --- |
-| `announce_persona(persona_state)` | `src/steam_client/friends.rs:308` | Sends `CMsgClientChangeStatus` with `need_persona_response=true` so Steam pushes friends' persona state in reply. `persona_state` is a raw `EPersonaState` |
+| `announce_persona(persona_state)` | `src/steam_client/friends.rs` | Sends `CMsgClientChangeStatus` with `need_persona_response=true` so Steam pushes friends' persona state in reply. `persona_state` is a raw `EPersonaState`. Since v0.2.0 it skips the send when this connection (by `session_id`) already announced the same state: Steam ignores friend-data requests for 10 to 20 s after each announcement |
 | `announce_configured_presence()` | `:327` | Reads `LauncherConfig::chat_presence`, falls back to **invisible (7)** if config can't be read |
 
 The configured presence comes from `ChatPresence` in `src/config.rs:60`:

@@ -89,7 +89,10 @@ aurelia account --json
 ```
 
 Shows account name, SteamID, country, email (and validation state), authorized device
-count, and VAC ban count.
+count, and VAC ban count. Through the [daemon](Usage-Session-Daemon#logon-ids) it also shows
+the daemon's logon ID first, as `DaemonLogonID: <n>`. A standalone run
+(`AURELIA_NO_DAEMON=1`) leaves that line out. In `--json` the field is `daemon_logon_id`
+(`null` without the daemon). New in v0.2.0.
 
 ## `info`
 

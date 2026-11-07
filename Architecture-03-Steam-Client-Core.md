@@ -3,7 +3,10 @@
 > The core Steam connection, authentication, and session layer of Aurelia.
 > Everything that touches Steam (login, PICS appinfo, ownership tickets,
 > downloads, cloud saves, friends, market, launching) flows through one
-> `SteamClient` value built on the [`steam-vent`](https://crates.io/crates/steam-vent) crate.
+> `SteamClient` value built on the [`aurelia-steam-vent`](https://crates.io/crates/aurelia-steam-vent)
+> crate (since v0.2.0; imported as `steam_vent`), Aurelia's fork of
+> [`steam-vent`](https://crates.io/crates/steam-vent) with per-session logon IDs and `Send`
+> login futures.
 
 | | |
 |---|---|
@@ -57,22 +60,26 @@ All connection/auth logic lives in `src/steam_client/client.rs`.
 
 ### Robustness: `access_with_retry`
 
-`steam_vent`'s `Connection::access` (refresh-token logon) has **no timeout**: a stalled CM hangs the whole command. `access_with_retry()` (`src/steam_client.rs:84`) wraps it with a `CM_CONNECT_TIMEOUT` (10 s) per attempt and `CM_CONNECT_ATTEMPTS` (3) round-robin failovers.
+The refresh-token logon (`Connection::login_with_refresh_token_and_logon_id` since v0.2.0, `Connection::access` before) has **no timeout**: a stalled CM hangs the whole command. `access_with_retry()` (`src/steam_client.rs`) parses the stored token into a `RefreshToken` and wraps the logon with a `CM_CONNECT_TIMEOUT` (10 s) per attempt and `CM_CONNECT_ATTEMPTS` (3) round-robin failovers.
+
+### Logon IDs
+
+Steam ends an earlier session of the same account when a new one logs on with the same logon ID (`obfuscated_private_ip`) from the same public IP (`LogonSessionReplaced`, EResult 34). Upstream steam-vent always sends 0. Since v0.2.0 every logon sends `logon_id()` (`src/steam_client.rs`): the daemon calls `use_stable_logon_id(key)` at startup with its config folder and socket path (an FNV-1a hash, never 0), and every other process draws a random non-zero ID once. Both the refresh-token logon and password login send it.
 
 ### Login flows
 
 | Flow | Method | steam-vent entry | Notes |
 |---|---|---|---|
-| Stored refresh token | `restore_session()` `client.rs:234` | `access_with_retry` → `Connection::access` | Reads persisted `account_name`+`refresh_token` from `load_session()`. This is the daemon's normal path. |
-| Password + Steam Guard | `login()` `client.rs:273` | `Connection::login(...)` | Three sub-paths: (a) `guard_code` provided up front (piped into `UserProvidedAuthConfirmationHandler` via an in-memory `duplex`), (b) `interactive_pin` (read code from **stdin**, `login --pin`), (c) default `DeviceConfirmationHandler` (mobile-app approve). Guard data persisted via `FileGuardDataStore::user_cache()`. |
-| Mobile confirm fallback | every `login()` path | `.or(DeviceConfirmationHandler)` | If the account only allows mobile approval, the handler chain falls through to it. |
+| Stored refresh token | `restore_session()` `client.rs:234` | `access_with_retry` → `Connection::login_with_refresh_token_and_logon_id` | Reads persisted `account_name`+`refresh_token` from `load_session()`. This is the daemon's normal path. |
+| Password + Steam Guard | `login()` `client.rs:273` | `Connection::login_with_logon_id(..., &ClientInfo::default(), logon_id())` | Three sub-paths: (a) `guard_code` provided up front (piped into `UserProvidedAuthConfirmationHandler` via an in-memory `duplex`), (b) `interactive_pin` (read code from **stdin**, `login --pin`), (c) default `DeviceConfirmationHandler` (mobile-app approve). Guard data persisted via `FileGuardDataStore::user_cache()`. |
+| Mobile confirm fallback | every `login()` path | `(handler, DeviceConfirmationHandler)` (0.7 tuple combinator) | If the account only allows mobile approval, the handler chain falls through to it. |
 | QR code | `login_qr()` `client.rs:365` | `Authentication.BeginAuthSessionViaQR` / `PollAuthSessionStatus` over `Connection::anonymous` | Calls `on_challenge(url)` callback to render the QR (initially + on Steam's rotation), polls up to 180 s, then exchanges the issued refresh token via `access_with_retry`. |
 
 When `login()` hits `ConnectionError::UnsupportedConfirmationAction(methods)`, the methods are mapped via `map_confirmation()` (`src/steam_client.rs:892`) into `pending_confirmations` (`SteamGuardReq::EmailCode`/`DeviceCode`/`DeviceConfirmation`) and surfaced to the caller. `pending_confirmations()` / `clear_pending_confirmations()` expose them.
 
 ### Session persistence
 
-A successful login builds a `SessionState { account_name, steam_id, refresh_token, client_instance_id }` via `session_from_connection()` (`client.rs:464`, pulling `connection.access_token()`) and writes it through `crate::config::save_session()`. `logout()` (`client.rs:86`) drops the connection and calls `delete_session()`. `invalidate_session()` (`client.rs:221`) drops the connection in-memory without deleting the persisted token (used by the daemon liveness loop).
+A successful login builds a `SessionState { account_name, steam_id, refresh_token, client_instance_id }` via `session_from_connection()` (pulling `connection.refresh_token().token()`) and writes it through `crate::config::save_session()`. Since v0.2.0 `restore_session()` only writes when the token, account name or SteamID changed, and keeps the stored persona, `client_instance_id` and web token. A rewrite would make the daemon log on again. `logout()` (`client.rs:86`) drops the connection and calls `delete_session()`. `invalidate_session()` (`client.rs:221`) drops the connection in-memory without deleting the persisted token (used by the daemon liveness loop).
 
 ### Liveness
 

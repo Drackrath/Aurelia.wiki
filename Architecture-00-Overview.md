@@ -2,7 +2,8 @@
 
 > A fast, lightweight, command-line Steam launcher and library manager written in
 > Rust (edition 2024). Talks to Steam's real network protocols via
-> [`steam-vent`](https://codeberg.org/steam-vent/steam-vent), and launches games natively
+> [`aurelia-steam-vent`](https://codeberg.org/Drackrath/aurelia-steam-vent) (a fork of
+> [`steam-vent`](https://codeberg.org/steam-vent/steam-vent)), and launches games natively
 > or through Proton/Wine. No CEF, no WebView, no GUI.
 
 This wiki is a per-subsystem architectural reference generated from a full read of the
