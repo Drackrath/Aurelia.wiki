@@ -78,6 +78,7 @@ aurelia steam-runtime install [-r] [--json]   # -r = --reinstall
 aurelia steam-runtime repair    [--json]
 aurelia steam-runtime uninstall [--json]
 aurelia steam-runtime login     [--json]   # alias: relogin
+aurelia steam-runtime stop      [--json]
 aurelia steam-runtime status    [--json]
 aurelia config steam-runtime-runner [<NAME>]    # view/set the runner (empty string clears)
 aurelia config steam-runtime-policy [auto|on|off]   # view/set the global default policy
@@ -90,6 +91,7 @@ aurelia config steam-runtime-policy [auto|on|off]   # view/set the global defaul
 | `repair` | Stop Steam, back up the master prefix to a timestamped `.bak-<unix-time>`, then reinstall, which recovers a corrupted install that passes the file-exists check but crashes on start. Since v0.1.37-2, **every** backup is kept: earlier backups are never deleted, so clean them up yourself when you no longer need them. Requires `steam_runtime_runner`. |
 | `uninstall` | Stop any Steam running in the prefix, then **remove the whole master prefix** (including every `.bak-*` backup). Reinstall later with `steam-runtime install`. |
 | `login` (alias `relogin`) | (Re-)start the in-Wine Steam client **interactively** so you can sign in again (after the runtime's Steam session expired, or to switch accounts) **without** reinstalling. Stops any silent background Steam in the prefix first so the login window opens. Requires an installed runtime. See [Authentication](#runtime-authentication) below. |
+| `stop` | Stop the in-Wine Steam client running in the master prefix (ends its Wine session) **without** uninstalling, e.g. one started by `login` or left running after a game. |
 | `status` | Print the resolved master root, Wine prefix, layout kind, whether `steam.exe` is present, and whether a runtime runner is configured. |
 
 ## Runtime authentication

@@ -10,10 +10,10 @@
 
 | | |
 |---|---|
-| Parent module | `src/steam_client.rs` (~1844 lines) |
+| Parent module | `src/steam_client.rs` (~2445 lines) |
 | Core methods | `src/steam_client/client.rs` |
 | Process control | `src/steam_client/process.rs` |
-| The type | `SteamClient` at `src/steam_client.rs:322` |
+| The type | `SteamClient` at `src/steam_client.rs:524` |
 
 ---
 
@@ -22,11 +22,11 @@
 `steam_client` is the **session layer**. It owns the single live `steam_vent::connection::Connection` to a Steam Connection-Manager (CM) server and exposes a high-level `SteamClient` API that every other subsystem calls. There is no HTTPS storefront/Web-API dependency for the core data paths: store metadata, ownership, depots, achievements, cloud saves and friends are all fetched over the CM connection using `steam-vent` protobuf service methods and jobs.
 
 The module file `src/steam_client.rs` holds:
-- the `SteamClient` struct (`src/steam_client.rs:322`) and the `mod` declarations for all submodules (`src/steam_client.rs:332`),
+- the `SteamClient` struct (`src/steam_client.rs:524`) and the `mod` declarations for all submodules (`src/steam_client.rs:536`),
 - supporting public types (`LaunchInfo`, `LaunchTarget`, `StoreAppInfo`, `DepotInfo`, `GameAchievement`, `AccountData`, `SharedApp`, …),
 - free helper functions: VDF/PICS parsing, appmanifest (`.acf`) parsing/rewriting, DLC enable/disable, achievement-schema parsing, store-item mapping, `unix_to_ymd`, `kill_process_tree`, `sanitize_install_dir`, registry lookups.
 
-The `impl SteamClient` block is **split across submodules** (each does `use super::*;`), so the type's API surface is the union of methods defined in `client.rs`, `process.rs`, `launch.rs`, `install.rs`, `content.rs`, `library.rs`, `manage.rs`, `manifests.rs`, `workshop.rs`, `chat.rs`, `friends.rs`, `market.rs`.
+The `impl SteamClient` block is **split across submodules** (each does `use super::*;`), so the type's API surface is the union of methods defined in `client.rs`, `process.rs`, `launch.rs`, `anticheat.rs`, `install.rs`, `content.rs`, `library.rs`, `manage.rs`, `manifests.rs`, `workshop.rs`, `chat.rs`, `friends.rs`, `market.rs` (plus the store/collections/profile modules listed in §5).
 
 ### The `SteamClient` struct
 
@@ -38,11 +38,12 @@ pub struct SteamClient {
     active_cm: Option<SocketAddr>,
     server_list: Option<ServerList>,          // discovered/bootstrapped CM list
     pending_confirmations: Vec<ConfirmationPrompt>,  // Steam Guard prompts to surface
+    restore_error: Option<Arc<anyhow::Error>>,       // why the last restore failed
 }
 ```
 `SteamClient` is `#[derive(Clone)]`. Cloning is cheap because `steam_vent::Connection` is `Arc`-backed and multiplexes jobs. The daemon relies on this to hand each request a clone-backed client over **one** shared session (see §6).
 
-`LoginState` (`src/steam_client.rs:132`) is an internal state machine: `Connected → AwaitingCredentialSession → AwaitingGuardConfirmation → AwaitingPollResult → AwaitingAccessTokenLogon → Complete`, plus `Offline`.
+`LoginState` (`src/steam_client.rs:190`) is an internal state machine: `Connected → AwaitingCredentialSession → AwaitingGuardConfirmation → AwaitingPollResult → AwaitingAccessTokenLogon → Complete`, plus `Offline`.
 
 ---
 
@@ -52,15 +53,15 @@ All connection/auth logic lives in `src/steam_client/client.rs`.
 
 ### CM discovery & server list
 
-`resolve_server_list()` (`client.rs:179`) memoizes a `ServerList`:
+`resolve_server_list()` (`client.rs:301`) memoizes a `ServerList`:
 1. `ServerList::discover()` (steam-vent's CM directory),
-2. on failure, falls back to bootstrap endpoints via `crate::cm_list::get_cm_endpoints()` and `ServerList::new(...)`.
+2. on failure, falls back to bootstrap endpoints via `crate::web::cm_list::get_cm_endpoints()` and `ServerList::new(...)`.
 
-`connect()` (`client.rs:160`) resolves the list, picks an active CM, sets `connected_at`/`state`, and, if the network is unavailable, attempts **offline mode** (`try_enter_offline_mode()`, `client.rs:211`) which succeeds only when a `library_cache_path()` exists, flipping `state = Offline` with no connection.
+`connect()` (`client.rs:282`) resolves the list, picks an active CM, sets `connected_at`/`state`, and, if the network is unavailable, attempts **offline mode** (`try_enter_offline_mode()`, `client.rs:335`) which succeeds only when a `library_cache_path()` exists, flipping `state = Offline` with no connection.
 
 ### Robustness: `access_with_retry`
 
-The refresh-token logon (`Connection::login_with_refresh_token_and_logon_id` since v0.2.0, `Connection::access` before) has **no timeout**: a stalled CM hangs the whole command. `access_with_retry()` (`src/steam_client.rs`) parses the stored token into a `RefreshToken` and wraps the logon with a `CM_CONNECT_TIMEOUT` (10 s) per attempt and `CM_CONNECT_ATTEMPTS` (3) round-robin failovers.
+The refresh-token logon (`Connection::login_with_refresh_token_and_logon_id` since v0.2.0, `Connection::access` before) has **no timeout**: a stalled CM hangs the whole command. `access_with_retry()` (`src/steam_client.rs:127`) parses the stored token into a `RefreshToken` and wraps the logon with a `CM_CONNECT_TIMEOUT` (10 s) per attempt and `CM_CONNECT_ATTEMPTS` (3) round-robin failovers.
 
 ### Logon IDs
 
@@ -70,22 +71,26 @@ Steam ends an earlier session of the same account when a new one logs on with th
 
 | Flow | Method | steam-vent entry | Notes |
 |---|---|---|---|
-| Stored refresh token | `restore_session()` `client.rs:234` | `access_with_retry` → `Connection::login_with_refresh_token_and_logon_id` | Reads persisted `account_name`+`refresh_token` from `load_session()`. This is the daemon's normal path. |
-| Password + Steam Guard | `login()` `client.rs:396` | `Connection::login_with_logon_id(..., &ClientInfo::default(), logon_id())` | Three sub-paths: (a) `guard_code` provided up front (piped into `UserProvidedAuthConfirmationHandler` via an in-memory `duplex`), (b) `interactive_pin: Option<CodeReader>` (`login --code`/`--pin`): the caller passes a future that reads one line, and `feed_code_while` (`client.rs:15`) runs the login and feeds that line into the handler through a `duplex` pipe in the same task, so steam-vent never reads the process stdin itself, (c) default `DeviceConfirmationHandler` (mobile-app approve). Guard data persisted via `FileGuardDataStore::user_cache()`. |
+| Stored refresh token | `restore_session()` `client.rs:349` | `access_with_retry` → `Connection::login_with_refresh_token_and_logon_id` | Reads persisted `account_name`+`refresh_token` from `load_session()`. This is the daemon's normal path. |
+| Password + Steam Guard | `login()` `client.rs:396` | `Connection::login_with_logon_id(..., &ClientInfo::default(), logon_id())` | The password arrives as a `crate::core::secret::Secret` (see below). Three sub-paths: (a) `guard_code` provided up front (piped into `UserProvidedAuthConfirmationHandler` via an in-memory `duplex`), (b) `interactive_pin: Option<CodeReader>` (`login --code`/`--pin`): the caller passes a future that reads one line, and `feed_code_while` (`client.rs:15`) runs the login and feeds that line into the handler through a `duplex` pipe in the same task, so steam-vent never reads the process stdin itself, (c) default `DeviceConfirmationHandler` (mobile-app approve). Guard data persisted via `FileGuardDataStore::user_cache()`. |
 | Mobile confirm fallback | every `login()` path | `(handler, DeviceConfirmationHandler)` (0.7 tuple combinator) | If the account only allows mobile approval, the handler chain falls through to it. |
-| QR code | `login_qr()` `client.rs:365` | `Authentication.BeginAuthSessionViaQR` / `PollAuthSessionStatus` over `Connection::anonymous` | Calls `on_challenge(url)` callback to render the QR (initially + on Steam's rotation), polls up to 180 s, then exchanges the issued refresh token via `access_with_retry`. |
+| QR code | `login_qr()` `client.rs:498` | `Authentication.BeginAuthSessionViaQR` / `PollAuthSessionStatus` over `Connection::anonymous` | Calls `on_event` with `QrEvent::Challenge(url)` to render the QR (initially + on Steam's rotation) and once with `QrEvent::Scanned`, polls until the caller's `timeout` (600 s default in `cmd_login_qr`), then exchanges the issued refresh token via `access_with_retry`. |
 
-`CodeReader` (`client.rs:11`, re-exported from `steam_client`) is a boxed future resolving to `io::Result<Option<String>>` (`None` at EOF). `cmd_login` passes `crate::output::read_line_opt()`, so a code typed into a forwarded client's terminal reaches the login through the daemon's client stdin, and a standalone run uses the shared real-stdin reader (see [15, output.rs](Architecture-15-Utils-and-Misc#outputrs-outputinput-routing)).
+`CodeReader` (`client.rs:11`, re-exported from `steam_client`) is a boxed future resolving to `io::Result<Option<String>>` (`None` at EOF). `cmd_login` passes `crate::output::read_line_opt()`, so a code typed into a forwarded client's terminal reaches the login through the daemon's client stdin, and a standalone run uses the shared real-stdin reader (see [15, output.rs](Architecture-15-Utils-and-Misc#outputrs-outputinput-routing)). In interactive (non-`--json`) mode `cmd_login` stops with `no Steam username given` before the password prompt when the username is empty (for example a closed stdin at the username prompt), so no login is attempted with an empty account name.
 
-When `login()` hits `ConnectionError::UnsupportedConfirmationAction(methods)`, the methods are mapped via `map_confirmation()` (`src/steam_client.rs:892`) into `pending_confirmations` (`SteamGuardReq::EmailCode`/`DeviceCode`/`DeviceConfirmation`) and surfaced to the caller. `pending_confirmations()` / `clear_pending_confirmations()` expose them.
+When `login()` hits `ConnectionError::UnsupportedConfirmationAction(methods)`, the methods are mapped via `map_confirmation()` (`src/steam_client.rs:1410`) into `pending_confirmations` (`SteamGuardReq::EmailCode`/`DeviceCode`/`DeviceConfirmation`) and surfaced to the caller. `pending_confirmations()` (`client.rs:266`) exposes them. A successful login or restore clears the list.
 
 ### Session persistence
 
-A successful login builds a `SessionState { account_name, steam_id, refresh_token, client_instance_id }` via `session_from_connection()` (pulling `connection.refresh_token().token()`) and writes it through `crate::config::save_session()`. Since v0.2.0 `restore_session()` only writes when the token, account name or SteamID changed, and keeps the stored persona, `client_instance_id` and web token. A rewrite would make the daemon log on again. `logout()` (`client.rs:86`) drops the connection and calls `delete_session()`. `invalidate_session()` (`client.rs:221`) drops the connection in-memory without deleting the persisted token (used by the daemon liveness loop).
+A successful login builds a `SessionState { account_name, persona_name, steam_id, refresh_token, client_instance_id, web_token }` (`src/core/models.rs`) via `session_from_connection()` (`client.rs:658`, pulling `connection.refresh_token().token()`) and writes it through `crate::core::config::save_session()`. Since v0.2.0 `restore_session()` only writes when the token, account name or SteamID changed, and keeps the stored persona, `client_instance_id` and web token. A rewrite would make the daemon log on again.
+
+`refresh_token` and `web_token` are `Secret` values (`src/core/secret.rs`), and so is the login password. `Secret` wraps a `String`, prints as `Secret(<redacted>)` in `Debug` output, zeroizes its buffer on drop, and serializes as a plain string so `session.json` keeps its format. Code reads the raw value only through `expose()` when sending it to Steam.
+
+`logout()` (`client.rs:148`) drops the connection and calls `delete_session()`. The `logout` command (`cmd_logout`, `src/commands/auth.rs`) does not use it: it loads the stored session, revokes the refresh token at Steam with `revoke_refresh_token()` (`client.rs:120`, `Authentication.RevokeToken` with `k_EAuthTokenRevokePermanent`, over the live connection or an anonymous one), bounded by `REVOKE_TIMEOUT` (20 s), then always deletes `session.json`. A failed or timed-out revocation is only a warning (`--json` reports `token: "not_revoked"` plus `token_error`), so logout always succeeds. The daemon drops a dead connection in memory through its own `invalidate()` (`src/daemon/mod.rs:413`), leaving the persisted token alone.
 
 ### Liveness
 
-`probe_alive()` (`client.rs:54`) does a cheap `CFamilyGroups_GetFamilyGroupForUser` round-trip bounded by `PROBE_TIMEOUT` (20 s). This exists because steam-vent keeps a `Connection` *looking* alive after its socket dies (its heartbeat task only logs failures). The daemon probes proactively (see §6).
+`probe_alive()` (`client.rs:94`) does a cheap `CFamilyGroups_GetFamilyGroupForUser` round-trip bounded by `PROBE_TIMEOUT` (20 s). This exists because steam-vent keeps a `Connection` *looking* alive after its socket dies (its heartbeat task only logs failures). The daemon probes proactively (see §6).
 
 ---
 
@@ -96,23 +101,23 @@ Grouped by capability. Methods are split across submodules but all hang off the 
 ### Lifecycle & connection (`client.rs`)
 | Method | Purpose |
 |---|---|
-| `new()` `client.rs:8` | Empty, unconnected client. |
-| `from_shared(Connection)` `client.rs:24` | **Reuse an already-authenticated connection**: no CM connect, no logon. The daemon's hot path. |
+| `new()` `client.rs:37` | Empty, unconnected client. |
+| `from_shared(Connection)` `client.rs:54` | **Reuse an already-authenticated connection**: no CM connect, no logon. The daemon's hot path. |
 | `connect()` / `resolve_server_list()` | Establish/cache CM server list. |
 | `is_authenticated()` / `is_offline()` / `connection()` / `steam_id()` | State accessors. |
-| `connected_seconds()` / `active_cm()` | Diagnostics. |
+| `active_cm()` / `set_restore_error()` / `restore_error()` | Diagnostics. The daemon records why a restore failed so commands can report it typed. |
 | `probe_alive()` | Liveness check. |
-| `invalidate_session()` / `logout()` | Tear down. |
+| `logout()` / `revoke_refresh_token()` | Tear down (see *Session persistence*). |
 
 ### Auth (`client.rs`)
-`login()`, `login_qr()`, `restore_session()`, `pending_confirmations()`, `clear_pending_confirmations()`, `is_auth_error_text()` (`client.rs:151`, heuristics to detect "not logged on"/expired).
+`login()`, `login_qr()`, `restore_session()`, `pending_confirmations()`, `is_closed_connection_text()` (`client.rs:274`, detects a dropped CM connection in an error message so a caller can restore and retry once).
 
 ### Account & ownership (`client.rs`)
 | Method | Purpose |
 |---|---|
-| `get_account_data()` `client.rs:115` | `AccountData` (steam id, country, account name). |
-| `get_app_ticket(appid)` `client.rs:93` | **App-ownership ticket** via `CMsgClientGetAppOwnershipTicket` job. Launch/ownership relevant (see §7). |
-| `cloud_client()` `client.rs:70` | Builds a `crate::cloud_sync::CloudClient` over the connection. |
+| `get_account_data()` `client.rs:189` | `AccountData` (steam id, country, account name). |
+| `get_app_ticket(appid)` `client.rs:155` | **App-ownership ticket** via `CMsgClientGetAppOwnershipTicket` job. Launch/ownership relevant (see §7). |
+| `cloud_client()` `client.rs:107` | Builds a `crate::library::cloud_sync::CloudClient` over the connection. |
 
 ### Apps, metadata & library (`content.rs`, `library.rs`, `manifests.rs`, `manage.rs`)
 PICS product info, `StoreBrowse.GetItems` store metadata (`StoreAppInfo`/`StoreAppAssets`), owned/shared/family games, achievements, depot/manifest resolution, install-size estimates, DLC management. Documented in the **content / library / manifests / manage** wiki pages.
@@ -121,7 +126,7 @@ PICS product info, `StoreBrowse.GetItems` store metadata (`StoreAppInfo`/`StoreA
 `update_game()`, verify, and the download driver: see the **install** and **launch** wiki pages.
 
 ### Launch & process (`launch.rs`, `process.rs`)
-`play_game()`, `launch_game()`, ad-hoc spawn helpers, plus the host-Steam control and process-kill helpers covered in §4 and §7.
+`play_game()`, `ensure_anticheat_runtimes()` (`anticheat.rs`), ad-hoc spawn helpers, plus the host-Steam control and process-kill helpers covered in §4 and §7.
 
 ### Social & market (`friends.rs`, `chat.rs`, `market.rs`)
 Friends roster/watcher, chat, market price/search/inventory (separate wiki pages).
@@ -135,38 +140,42 @@ Friends roster/watcher, chat, market price/search/inventory (separate wiki pages
 ### Host desktop Steam control (Windows and Linux)
 | Method | Purpose |
 |---|---|
-| `steam_is_running()` `process.rs:18`, `:77` | Windows: reads `HKCU\Software\Valve\Steam\SteamPID`. Linux: `crate::core::utils::is_steam_running()` (`steam.pid`, then a `/proc` scan that ignores zombies). Other platforms: always `false`. |
+| `steam_is_running()` `process.rs:18`, `:77` | Windows: reads `HKCU\Software\Valve\Steam\ActiveProcess\pid` (falling back to `SteamPID`) and checks that the PID is a live `steam.exe`. Linux: `crate::core::utils::is_steam_running()` (`steam.pid`, then a `/proc` scan that ignores zombies). Other platforms: always `false`. |
 | `shutdown_steam()` `process.rs:90`, `:125` | Windows: `steam.exe -shutdown`, waits ≤30 s. Linux: returns at once if Steam isn't running (a `-shutdown` would otherwise start it), else runs the Steam launcher with `-shutdown` (`start_steam_detached`) and polls `steam_is_running` with `wait_until` for up to 30 s, failing if it is still up. Editing `.acf` appmanifests is only reliable while Steam is stopped (Steam flushes app state on exit). |
-| `start_steam()` `process.rs:114`, `:145` | `-silent` (tray, no foreground window): `steam.exe` on Windows, `start_steam_detached(&["-silent"])` on Linux (`steam` on `PATH`, Flatpak, or a native root's `steam.sh`; see [15](Architecture-15-Utils-and-Misc#steam_compat--steam-client-helpers)). Other platforms: error. |
-| `write_headless_steam_cfg()` `process.rs:274` | Writes a minimal-UI `steam.cfg`. |
+| `start_steam()` `process.rs:114`, `:145` | `-silent` (tray, no foreground window): `steam.exe` on Windows, `start_steam_detached(&["-silent"])` on Linux (`steam_launcher` picks `flatpak run com.valvesoftware.Steam` for a Flatpak root, else `steam` on `PATH`, else a native root's `steam.sh`, else an installed Flatpak; Flatpak/Snap roots never run their `steam.sh`; see [15](Architecture-15-Utils-and-Misc#steam_compat--steam-client-helpers)). Other platforms: error. |
+| `steam_is_logged_on()` / `ensure_host_steam_ready()` `process.rs:41`, `:52` | Windows only: `ActiveProcess\ActiveUser` is non-zero, and the `--steam` pre-launch step that starts Steam if needed and waits (30 s from `play_game`) for it to sign in. Linux uses `utils::wait_for_steam_logged_on` instead. |
+| `write_headless_steam_cfg()` `process.rs:407` | Writes a minimal-UI `steam.cfg`. |
 
 Rationale: the running Steam client caches each game's appmanifest at startup, so on-disk changes (e.g. enabling a DLC, moving a game) aren't seen until Steam re-reads them, hence shutdown/start around manifest edits.
 
 The CLI wraps these in `steam_guard_stop` / `steam_guard_stop_optional` / `steam_guard_restart` (`src/commands/common.rs`). `with_steam_stopped(managed, json, op)` runs the guarded operation and always restarts Steam afterwards, through `settle_with_restart`: if the operation failed its error is returned (a restart failure is only logged), otherwise a restart failure is returned. `move`, `relink`/`import` and `enable`/`disable --restart-steam` use it, and a DLC install calls `settle_with_restart` directly, so a failed operation no longer leaves Steam stopped. A DLC install stops Steam only after its `InstallGuard` is registered, so the earlier `?` returns can't leave Steam stopped either.
 
 ### Wine-prefix / Proton bridging helpers (Linux)
-These scan `/proc` (`scan_proc_pids()` `process.rs:154`) to find and control Steam/Proton processes by environment:
+These scan `/proc` (`scan_proc_pids()` `process.rs:233`, `sweep_proc_pids()` `:266`) to find and control Steam/Proton processes by environment:
 | Method | Purpose |
 |---|---|
-| `is_steam_running_in_prefix()` `process.rs:240` | Detects `steam.exe` running inside a given `WINEPREFIX`. |
-| `kill_steam_in_prefix()` `process.rs:199` | Kills `steam.exe`/`steamwebhelper.exe` in a prefix. |
-| `kill_wine_processes_in_prefix()` `process.rs:176` | Kills all wine procs in a per-game prefix (never the shared master prefix). |
-| `kill_processes_for_app(app_id)` `process.rs:120` | Kills every process carrying `STEAM_COMPAT_APP_ID=<app_id>`. This catches Proton-reparented game/`steam.exe`/`wineserver` processes the spawned runner tree misses. |
+| `is_steam_running_in_prefix()` `process.rs:340` | Detects `steam.exe` running inside a given `WINEPREFIX`. |
+| `kill_steam_in_prefix()` `process.rs:294` | Kills `steam.exe`/`steamwebhelper.exe` in a prefix. |
+| `kill_wine_processes_in_prefix()` `process.rs:285` | Kills all wine procs in a per-game prefix (never the shared master prefix). |
+| `kill_processes_for_app(app_id, force)` `process.rs:213` | Kills every process carrying `STEAM_COMPAT_APP_ID=<app_id>`. This catches Proton-reparented game/`steam.exe`/`wineserver` processes the spawned runner tree misses. |
 
 ### Stopping a launched game
-`stop_game(app_id, force)` (`process.rs:87`) loads the launch record (`crate::running::load`), sweeps the per-game prefix and `STEAM_COMPAT_APP_ID` processes, kills the recorded PID tree (`kill_process_tree`, `src/steam_client.rs:361`: `taskkill /T` on Windows, SIGTERM→SIGKILL on Unix), and clears the record.
+`stop_game(app_id, force)` (`process.rs:171`) loads the launch record (`crate::compat::running::load`), reconciles it (a stale record is cleared and the call fails; a recorded PID now owned by another process is never signalled), sweeps the per-game prefix and `STEAM_COMPAT_APP_ID` processes, kills the recorded PID tree (`kill_process_tree`, `src/steam_client.rs:591`: `taskkill /T` on Windows, SIGTERM→SIGKILL on Unix), and clears the record.
 
 ### Game spawn helpers
-- `spawn_game_process()` (`process.rs:345`): the **canonical** path, which builds a `PipelineContext` and runs `crate::launch::pipeline::LaunchPipeline::with_default_stages()`. This is where `proton_path`, `force_native_engine`, and **`steam_enabled`** are threaded into the launch pipeline.
-- `spawn_windows_native()` (`process.rs:291`): runs a Windows `.exe` directly on a Windows host (no Proton).
-- `internal_legacy_launch_adhoc()` (`process.rs:384`): legacy direct-spawn path. It **deliberately rejects `WindowsProton` targets** (`process.rs:458`) to force all Proton launches through the pipeline.
-- `find_mangohud_lib()` (`src/steam_client.rs:1805`): locates `libMangoHud.so`.
+- `spawn_game_process()` (`process.rs:538`): the **canonical** path, which builds a `PipelineContext` and runs `crate::launch::pipeline::LaunchPipeline::with_default_stages()`. This is where `proton_path`, `force_native_engine`, `force_umu`, the launch-script override, shader options and **`steam_enabled`** are threaded into the launch pipeline.
+- `spawn_windows_native()` (`process.rs:459`): runs a Windows `.exe` directly on a Windows host (no Proton) and returns a `crate::launch::game_process::GameProcess`. `resolve_exec_plan()` (`:423`) supplies the exe, args and working dir.
+  - **Elevation retry (Windows):** if `Command::spawn` fails with `ERROR_ELEVATION_REQUIRED` (740, `game_process::needs_elevation`), the game's manifest demands administrator rights (kernel anti-cheat titles). `spawn_windows_elevated()` (`:505`) then retries like Steam does, through `game_process::elevated::spawn`: `ShellExecuteExW` with the `runas` verb shows the UAC prompt (on a blocking thread) and returns an `ElevatedProcess` that owns the process handle (`wait` via `WaitForSingleObject` + `GetExitCodeProcess`). A declined prompt becomes a `PermissionDenied` error. The elevated process does not inherit the environment Aurelia set, so `SteamAppId` and per-game env vars are lost (a warning says so) and the game relies on `steam_appid.txt`. Arguments are quoted with `windows_command_line` (MSVC CRT rules).
+- `internal_legacy_launch_adhoc()` (`process.rs:586`): legacy direct-spawn path. It **deliberately rejects `WindowsProton` targets** (`process.rs:647`) to force all Proton launches through the pipeline.
+- `find_mangohud_lib()` (`src/steam_client.rs:2410`): locates `libMangoHud.so`.
+
+Both direct spawn paths call `crate::core::utils::ensure_steam_appid_logged` in the working directory: it creates `steam_appid.txt` only if the file does not exist yet (`create_new`), keeps a game-shipped one, and removes a partly written file if the write fails.
 
 ---
 
 ## 5. Module layout of `steam_client/`
 
-Declared at `src/steam_client.rs:332`. Each submodule extends `impl SteamClient` (or, for `friends`/`market`, also exports free items re-exported at `src/steam_client.rs:347`).
+Declared at `src/steam_client.rs:536`. Each submodule extends `impl SteamClient` (or, for `friends`/`market`/`chat`/`collections`, also exports free items re-exported at `src/steam_client.rs:575`).
 
 | Submodule | Responsibility | Wiki page |
 |---|---|---|
@@ -175,13 +184,16 @@ Declared at `src/steam_client.rs:332`. Each submodule extends `impl SteamClient`
 | `content.rs` | PICS product info, store metadata, depots/CDN | content page |
 | `install.rs` | Install/download driver | install page |
 | `library.rs` | Owned/family library, roots | library page |
-| `launch.rs` | `play_game`/`launch_game` orchestration | launch page |
+| `launch.rs` | `play_game` orchestration, launch-entry selection, update/verify driver | launch page |
+| `anticheat.rs` | `ensure_anticheat_runtimes`: installs a missing Proton EAC/BattlEye runtime before a Proton launch | launch page |
 | `manifests.rs` | Depot manifest fetch/resolve | manifests page |
 | `manage.rs` | DLC, branches, move/relocate | manage page |
 | `workshop.rs`, `workshop_manifest.rs` | Workshop items | workshop page |
 | `friends.rs` | Friends roster + watcher (`resolve_steam_id`, `Friend`, `Roster`, …) | friends page |
 | `chat.rs` | Chat messaging | chat page |
 | `market.rs` | Community Market (`market_price`, `InventoryItem`, `WalletBalance`, …) | market page |
+| `collections.rs`, `cloudconfig.rs` | Library collections over `CloudConfigStore` | library page |
+| `storequery.rs`, `tags.rs`, `tags_table.rs`, `genres_table.rs`, `categories.rs`, `events.rs`, `players.rs`, `wishlist.rs`, `ident.rs`, `profile.rs` | Store queries, tags/genres/categories, events, player counts, wishlists, identifiers, profiles | overview (module table) |
 
 The parent `src/steam_client.rs` itself is shared infrastructure: the struct, public DTOs, and free parsing/helper functions used by all submodules.
 
@@ -191,15 +203,18 @@ The parent `src/steam_client.rs` itself is shared infrastructure: the struct, pu
 
 | Consumer | What it uses | Path |
 |---|---|---|
-| **Daemon** (shared session) | `SteamClient::new()` → `restore_session()`, then hands each request a `from_shared(connection)` clone | `src/daemon/mod.rs:159`, `:282` (`shared_restored_client`) |
-| Daemon liveness loop | `probe_alive()`, `invalidate()`/`ensure_session()` | `src/daemon/mod.rs:240`, `:264` |
-| Daemon friends watcher | `run_friends_watcher()` (friends.rs) over the shared connection | `src/daemon/mod.rs:196` |
-| **CLI** (`main.rs`) | `restore_session()`, `login_qr()`, `cloud_client()` | `src/main.rs:1121`, `:1297`, `:4164` |
-| Config | `load_session`/`save_session`/`delete_session`, `library_cache_path` | `src/config.rs` (via `src/steam_client.rs:3`) |
-| Cloud sync | `cloud_client()` → `crate::cloud_sync::{CloudClient, CloudPathResolver, UfsSaveSpec}` | `src/cloud_sync.rs` |
+| **Daemon** (shared session) | `SteamClient::new()` → `restore_session()` in `ensure_session()`, then hands each request a `from_shared(connection)` clone | `src/daemon/mod.rs:267`, `:479` (`shared_restored_client`) |
+| Daemon logon ID | `use_stable_logon_id(key)` at startup | `src/daemon/server.rs:172` |
+| Daemon liveness loop | `probe_alive()` in `probe_once()`, `invalidate()`/`ensure_session()` | `src/daemon/mod.rs:435`, `:459`, `:413` |
+| Daemon friends watcher | `run_friends_watcher()` (friends.rs) over the shared connection, from `spawn_watcher()` | `src/daemon/mod.rs:334` |
+| **CLI** (`src/commands/`) | `restore_session()` (`restored_client`), `login()`/`login_qr()`, `revoke_refresh_token()`, `cloud_client()` | `src/commands/common.rs:62`, `src/commands/auth.rs`, `src/commands/cloud.rs` |
+| Config | `load_session`/`save_session`/`delete_session`, `library_cache_path` | `src/core/config.rs` (imported at the top of `src/steam_client.rs`) |
+| Cloud sync | `cloud_client()` → `crate::library::cloud_sync::{CloudClient, CloudPathResolver, UfsSaveSpec, UfsConfig}` | `src/library/cloud_sync.rs` |
 | Launch pipeline | `spawn_game_process()` builds `PipelineContext`, runs stages | `src/launch/pipeline.rs`, `src/launch/stages/*` |
-| Running-game registry | `crate::running::{record_launch, load, clear}` | `src/running.rs` |
-| Relocate / library | `crate::relocate::*`, `crate::library::all_library_roots` | `src/relocate.rs`, `src/library.rs` |
+| Game process handle | `GameProcess` (child or elevated process), `needs_elevation`, `elevated::spawn` | `src/launch/game_process.rs` |
+| Anti-cheat runtimes | `crate::compat::anticheat::{detect, installed_runtimes}` | `src/compat/anticheat.rs` |
+| Running-game registry | `crate::compat::running::{record_launch, load, reconcile, clear}` | `src/compat/running.rs` |
+| Relocate / library | `crate::library::relocate::*`, `crate::library::all_library_roots` | `src/library/relocate.rs`, `src/library/mod.rs` |
 | Proton runners | `steam_enabled` flag consumed in `wine_tkg`/`luxtorpeda` | `src/infra/runners/*` |
 
 **Daemon connection-reuse pattern (important):** the daemon holds exactly one authenticated `Connection`. `ensure_session()` restores it once, and every command gets a `from_shared()` clone over the same socket. This avoids per-invocation re-logon, which would trip Steam's rate limits. The liveness loop double-checks with `probe_alive()` before paying for a reconnect (because steam-vent hides dead sockets).
@@ -211,23 +226,23 @@ The parent `src/steam_client.rs` itself is shared infrastructure: the struct, pu
 This section feeds the umu integration plan. `launch.rs` is documented separately, but here is how it hooks into this client.
 
 ### The `--steam` bridged-launch mode (`steam_enabled`)
-A boolean flag (`steam_enabled`) flows: CLI/play → `play_game()` (`launch.rs:8`) → `spawn_game_process()` (`process.rs:345`) → `PipelineContext.steam_enabled` → launch stages and runners.
+A boolean flag (`steam_enabled`) flows: CLI/play → `play_game()` (`launch.rs:286`) → `spawn_game_process()` (`process.rs:538`) → `PipelineContext.steam_enabled` → launch stages and runners.
 
-- **Forced on for non-owned apps:** `play_game()` sets `steam_enabled = steam_enabled || !app.is_owned` (`launch.rs:20`). A **Family-Shared** game can only be authorized by a *running host Steam client*, so it always needs the bridge.
-- **Linux:** when enabled, `crate::utils::ensure_steam_running()` is invoked (`launch.rs:27`) so the host client is up for Steamworks/Family-Sharing init. It starts Steam via `start_steam_detached(&["-silent"])`, which reaps the child on a background thread so a long-lived daemon collects no zombies.
-- **DLL overrides differ by mode** (`src/utils.rs:786`):
+- **Forced on for non-owned apps:** `play_game()` sets `steam_enabled = steam_enabled || !app.is_owned` (`launch.rs:305`). A **Family-Shared** game can only be authorized by a *running host Steam client*, so it always needs the bridge.
+- **Linux:** when enabled, `crate::core::utils::ensure_steam_running()` is invoked (`launch.rs:327`) so the host client is up for Steamworks/Family-Sharing init, then `wait_for_steam_logged_on` waits up to 30 s for `logs/connection_log.txt` to report a logon (the launch proceeds with a warning on timeout). `ensure_steam_running` starts Steam via `start_steam_detached(&["-silent"])`, which runs it in its own session and reaps the child on a background thread so a long-lived daemon collects no zombies.
+- **Windows:** when enabled, `SteamClient::ensure_host_steam_ready(30 s)` (`launch.rs:323`) does the same with the registry checks from §4.
+- **DLL overrides differ by mode** (`build_dll_overrides`, `src/core/utils.rs:1587`):
   - *standalone* (`steam_enabled = false`): Aurelia **neutralizes** Steam DLLs (`steamclient=n`, `steam_api=n`, `lsteamclient=`, …) so the game runs with no client.
   - *bridged* (`steam_enabled = true`): those overrides are left at Proton defaults so **`lsteamclient` loads builtin and bridges to the running host client**.
-- **Runner wiring** (`src/infra/runners/wine_tkg.rs:807`): when `steam_enabled`, the runner sets `STEAM_COMPAT_CLIENT_INSTALL_PATH` to the real host Steam install (`crate::utils::host_steam_client_path()`: the Steam root with the newest sign-in, and only if a real client is installed there, on `PATH` or as a Flatpak), falling back to a "fake steam trap" (`setup_fake_steam_trap`) when no host install exists.
+- **Runner wiring** (`src/infra/runners/wine_tkg.rs:807`): when `steam_enabled`, the runner sets `STEAM_COMPAT_CLIENT_INSTALL_PATH` to the real host Steam install (`crate::core::utils::host_steam_client_path()`: the Steam root with the newest sign-in, and only if a real client is installed there, on `PATH` or as a Flatpak), falling back to a "fake steam trap" (`setup_fake_steam_trap`) when no host install exists.
 
-> **umu note:** `umu-launcher` itself sets `STEAM_COMPAT_CLIENT_INSTALL_PATH` (to its own ulwgl/umu fake-steam path) and `STEAM_COMPAT_APP_ID`/`PROTONPATH`/`GAMEID`. Any umu runner must reconcile with Aurelia's existing `steam_enabled` logic: in bridged mode it must point at the **real host Steam** (or the umu integration breaks Family-Sharing). In standalone mode umu's own fake-steam path is appropriate. The DLL-override split in `build_dll_overrides` (`src/utils.rs:771`) and the `STEAM_COMPAT_APP_ID` process-tracking contract (used by `kill_processes_for_app`, `process.rs:120`) must be preserved.
+> **umu note:** `umu-launcher` itself sets `STEAM_COMPAT_CLIENT_INSTALL_PATH` (to its own ulwgl/umu fake-steam path) and `STEAM_COMPAT_APP_ID`/`PROTONPATH`/`GAMEID`. Any umu runner must reconcile with Aurelia's existing `steam_enabled` logic: in bridged mode it must point at the **real host Steam** (or the umu integration breaks Family-Sharing). In standalone mode umu's own fake-steam path is appropriate. The DLL-override split in `build_dll_overrides` (`src/core/utils.rs:1587`) and the `STEAM_COMPAT_APP_ID` process-tracking contract (used by `kill_processes_for_app`, `process.rs:213`) must be preserved.
 
 ### App-ownership tickets
-`get_app_ticket(appid)` (`client.rs:93`) requests a `CMsgClientGetAppOwnershipTicket` over the CM connection and returns the raw ticket bytes (errors on an empty ticket). This is the protocol-native ownership proof. It is currently exposed on `SteamClient` and is the natural source if an umu/standalone launch needs to provide an ownership ticket without a running host client.
+`get_app_ticket(appid)` (`client.rs:155`) requests a `CMsgClientGetAppOwnershipTicket` over the CM connection and returns the raw ticket bytes (errors on an empty ticket). This is the protocol-native ownership proof. It is currently exposed on `SteamClient` and is the natural source if an umu/standalone launch needs to provide an ownership ticket without a running host client.
 
 ### How `launch.rs` hooks into this client
-- `play_game()` (`launch.rs:8`): resolves launch options via `get_product_info()` (PICS), picks a `LaunchInfo` (prefers an entry whose executable exists on disk, with `LaunchTarget::WindowsProton` vs `NativeLinux` chosen from oslist/exe extension in `parse_launch_info_from_vdf`, `src/steam_client.rs:929`), runs **cloud sync-down**, spawns via `spawn_windows_native` or `spawn_game_process`, records the launch in `crate::running`, `wait()`s, then **cloud sync-up**.
-- `launch_game()` (`launch.rs:186`): thinner variant that calls `spawn_game_process(..., steam_enabled = false)`.
-- All Proton launches are funneled through `spawn_game_process` → `LaunchPipeline`. The legacy ad-hoc path explicitly bails on Proton targets (`process.rs:458`).
+- `play_game()` (`launch.rs:286`): resolves launch options via `get_product_info()` (PICS), picks a `LaunchInfo` with `select_launch_entry` (prefers an entry whose executable exists on disk, with `LaunchTarget::WindowsProton` vs `NativeLinux` chosen from oslist/exe extension in `parse_launch_info_from_vdf`, `src/steam_client.rs:1447`), installs missing anti-cheat runtimes for a Proton launch (`ensure_anticheat_runtimes`), runs **cloud sync-down**, spawns via `spawn_windows_native` or `spawn_game_process`, records the launch in `crate::compat::running`, `wait()`s, then **cloud sync-up**.
+- All Proton launches are funneled through `spawn_game_process` → `LaunchPipeline`. The legacy ad-hoc path explicitly bails on Proton targets (`process.rs:647`).
 
-**Key types for launch:** `LaunchInfo` (`src/steam_client.rs:150`), `LaunchTarget` (`:144`, `NativeLinux` / `WindowsProton`), `RawLaunchOption`, `LaunchOptionInfo`, `ExtendedAppInfo`.
+**Key types for launch:** `LaunchInfo` (`src/steam_client.rs:207`), `LaunchTarget` (`:201`, `NativeLinux` / `WindowsProton`), `RawLaunchOption`, `LaunchOptionInfo`, `ExtendedAppInfo`, `GameProcess` (`src/launch/game_process.rs`).

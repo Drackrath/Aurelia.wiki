@@ -1,7 +1,7 @@
 # Files reviewed by human
 
 Provenance checklist covering every file tracked in the repository: source, tests,
-vendored crates, packaging, and documentation. Tick one column per file. Every file
+packaging, and documentation. Tick one column per file. Every file
 is marked **★**, so the whole tree is in scope for the latest code review
 (`git diff <file>` to see what changed).
 
@@ -17,7 +17,8 @@ third-party by definition, so they get their own two columns instead.
 | **Altered** | Third-party | Diverges from upstream, we patched it locally |
 | **Reviewed** | Every file | A human has read this file end to end and approved it |
 
-Total tracked files: **198**. Vendored files are pre-ticked as vendored.
+Total tracked files: **225**, plus the four former repository documents that now
+live in this wiki (listed under Project documentation).
 Tick a box by replacing `⬜` with `✅`.
 
 ## Project documentation (9)
@@ -34,17 +35,18 @@ Tick a box by replacing `⬜` with `✅`.
 | [USAGE.md](Usage) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [WINDOWS_STEAM_RUNTIME.md](Windows-Steam-Runtime) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## Repository configuration (5)
+## Repository configuration (6)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
+| [.gitattributes](https://github.com/Drackrath/Aurelia/blob/main/.gitattributes) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [.gitignore](https://github.com/Drackrath/Aurelia/blob/main/.gitignore) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [.github/FUNDING.yml](https://github.com/Drackrath/Aurelia/blob/main/.github/FUNDING.yml) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [.github/ISSUE_TEMPLATE/bug_report.md](https://github.com/Drackrath/Aurelia/blob/main/.github/ISSUE_TEMPLATE/bug_report.md) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [.github/ISSUE_TEMPLATE/feature_request.md](https://github.com/Drackrath/Aurelia/blob/main/.github/ISSUE_TEMPLATE/feature_request.md) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [.github/workflows/release.yml](https://github.com/Drackrath/Aurelia/blob/main/.github/workflows/release.yml) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## Build and packaging (9)
+## Build and packaging (10)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
@@ -53,10 +55,11 @@ Tick a box by replacing `⬜` with `✅`.
 | [build.rs](https://github.com/Drackrath/Aurelia/blob/main/build.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [flake.nix](https://github.com/Drackrath/Aurelia/blob/main/flake.nix) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [assets/asciiart_banner.txt](https://github.com/Drackrath/Aurelia/blob/main/assets/asciiart_banner.txt) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [assets/aurelia_logo.png](https://github.com/Drackrath/Aurelia/blob/main/assets/aurelia_logo.png) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [assets/aurelia_logo_v2.png](https://github.com/Drackrath/Aurelia/blob/main/assets/aurelia_logo_v2.png) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [assets/aurelia_logo_v3.png](https://github.com/Drackrath/Aurelia/blob/main/assets/aurelia_logo_v3.png) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [assets/aurelia_logo_v6.svg](https://github.com/Drackrath/Aurelia/blob/main/assets/aurelia_logo_v6.svg) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [proto/service_cloudconfigstore.proto](https://github.com/Drackrath/Aurelia/blob/main/proto/service_cloudconfigstore.proto) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [proto/service_storequery.proto](https://github.com/Drackrath/Aurelia/blob/main/proto/service_storequery.proto) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [proto/service_wishlist.proto](https://github.com/Drackrath/Aurelia/blob/main/proto/service_wishlist.proto) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [scripts/aur-push.sh](https://github.com/Drackrath/Aurelia/blob/main/scripts/aur-push.sh) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
 ## src/ top level (6)
 
@@ -69,14 +72,18 @@ Tick a box by replacing `⬜` with `✅`.
 | [src/steam_client.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/commands/ (17)
+## src/commands/ (22)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
 | [src/commands/auth.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/auth.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/commands/auth_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/auth_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/commands/capabilities.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/capabilities.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/commands/capabilities_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/capabilities_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/cloud.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/cloud.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/collections.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/collections.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/common.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/common.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/commands/common_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/common_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/config.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/config.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/info.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/info.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/install.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/install.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
@@ -89,40 +96,64 @@ Tick a box by replacing `⬜` with `✅`.
 | [src/commands/runtimes.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/runtimes.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/scripts.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/scripts.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/social.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/social.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/commands/store.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/store.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/commands/workshop.rs](https://github.com/Drackrath/Aurelia/blob/main/src/commands/workshop.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/compat/ (10)
+## src/compat/ (15)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
+| [src/compat/anticheat.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/anticheat.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/compat/anticheat_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/anticheat_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/luxtorpeda.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/luxtorpeda.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/luxtorpeda_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/luxtorpeda_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/compat/plugin.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/plugin.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/compat/plugin_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/plugin_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/proc_admin.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/proc_admin.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/proc_admin_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/proc_admin_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/proton.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/proton.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/proton_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/proton_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/running.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/running.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/compat/running_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/running_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/umu.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/umu.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/compat/umu_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/compat/umu_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/core/ (11)
+## src/core/ (29)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
+| [src/core/acf.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/acf.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/atomic.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/atomic.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/config.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/config.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/config_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/config_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/error.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/error.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/error_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/error_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/locale.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/locale.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/locale_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/locale_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/models.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/models.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/net.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/net.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/net_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/net_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/output.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/output.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/output_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/output_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/secret.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/secret.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/session_crypto.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/session_crypto.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/utils.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_dll_overrides_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_dll_overrides_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_game_library_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_game_library_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_path_ignore_case_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_path_ignore_case_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/utils_resolve_runner_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_resolve_runner_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/utils_runner_classification_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_runner_classification_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_safe_dir_name_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_safe_dir_name_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/core/utils_save_prefix_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_save_prefix_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_steam_appid_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_steam_appid_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_steam_client_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_steam_client_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_steam_launcher_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_steam_launcher_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_steam_logon_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_steam_logon_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/core/utils_wait_until_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils_wait_until_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/daemon/ (7)
+## src/daemon/ (8)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
@@ -133,46 +164,53 @@ Tick a box by replacing `⬜` with `✅`.
 | [src/daemon/proto.rs](https://github.com/Drackrath/Aurelia/blob/main/src/daemon/proto.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/daemon/server.rs](https://github.com/Drackrath/Aurelia/blob/main/src/daemon/server.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/daemon/transport.rs](https://github.com/Drackrath/Aurelia/blob/main/src/daemon/transport.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/daemon/transport_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/daemon/transport_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/infra/ (14)
+## src/infra/ (15)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
-| [src/infra/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/logging/cli.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/cli.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/logging/cli_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/cli_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [src/infra/logging/debug_utils.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/debug_utils.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/logging/event_log.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/event_log.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/logging/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/infra/logging/relay.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/relay.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/infra/logging/relay_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/relay_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/logging/session.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/session.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/logging/tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/logging/wine_capture.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/logging/wine_capture.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/infra/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/runners/luxtorpeda.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/runners/luxtorpeda.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/runners/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/runners/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/runners/tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/runners/tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/runners/trait.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/runners/trait.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/infra/runners/wine_tkg.rs](https://github.com/Drackrath/Aurelia/blob/main/src/infra/runners/wine_tkg.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/launch/ (28)
+## src/launch/ (35)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
 | [src/launch/dll_provider_resolver.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/dll_provider_resolver.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/dll_provider_resolver_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/dll_provider_resolver_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/fixups/fixups_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/fixups/fixups_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/fixups/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/fixups/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/game_process.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/game_process.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/game_process_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/game_process_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/launch_script.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/launch_script.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/launch_script_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/launch_script_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/pipeline.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/pipeline.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/pipeline_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/pipeline_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [src/launch/verification_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/verification_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [src/launch/fixups/fixups_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/fixups/fixups_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [src/launch/fixups/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/fixups/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/shaders.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/shaders.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/shaders_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/shaders_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/apply_launch_script.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/apply_launch_script.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/apply_launch_script_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/apply_launch_script_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/build_command.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/build_command.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/build_environment.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/build_environment.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/finalize.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/finalize.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/stages/precache_shaders.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/precache_shaders.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/stages/precache_shaders_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/precache_shaders_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/preflight.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/preflight.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/preflight_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/preflight_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/stages/prepare_prefix.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/prepare_prefix.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
@@ -185,11 +223,15 @@ Tick a box by replacing `⬜` with `✅`.
 | [src/launch/validators/invariants.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/validators/invariants.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/validators/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/validators/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/launch/validators/overrides.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/validators/overrides.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/verification_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/verification_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/launch/wait_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/wait_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/library/ (11)
+## src/library/ (13)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
+| [src/library/backlog.rs](https://github.com/Drackrath/Aurelia/blob/main/src/library/backlog.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/library/backlog_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/library/backlog_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/library/cloud_sync.rs](https://github.com/Drackrath/Aurelia/blob/main/src/library/cloud_sync.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/library/cloud_sync_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/library/cloud_sync_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/library/collections.rs](https://github.com/Drackrath/Aurelia/blob/main/src/library/collections.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
@@ -202,17 +244,23 @@ Tick a box by replacing `⬜` with `✅`.
 | [src/library/relocate.rs](https://github.com/Drackrath/Aurelia/blob/main/src/library/relocate.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/library/relocate_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/library/relocate_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/steam_client/ (18)
+## src/steam_client/ (32)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
+| [src/steam_client/anticheat.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/anticheat.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/categories.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/categories.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/chat.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/chat.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/client.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/client.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/cloudconfig.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/cloudconfig.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/collections.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/collections.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/content.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/content.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/events.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/events.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/friends.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/friends.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/friends_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/friends_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/genres_table.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/genres_table.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/ident.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/ident.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/ident_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/ident_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/install.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/install.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/launch.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/library.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
@@ -220,16 +268,25 @@ Tick a box by replacing `⬜` with `✅`.
 | [src/steam_client/manage.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/manage.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/manifests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/manifests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/market.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/market.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/players.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/players.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/process.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/profile.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/profile.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/storequery.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/storequery.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/tags.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/tags.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/tags_table.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/tags_table.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/tags_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/tags_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/wishlist.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/wishlist.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/workshop.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/workshop.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/workshop_manifest.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/workshop_manifest.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/steam_client/workshop_manifest_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/workshop_manifest_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/steam_client/workshop_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/workshop_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## src/web/ (10)
+## src/web/ (12)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
 | [src/web/cm_list.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/cm_list.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/web/discovery.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/discovery.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/web/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/web/openid.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/openid.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/web/openid_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/openid_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
@@ -237,10 +294,11 @@ Tick a box by replacing `⬜` with `✅`.
 | [src/web/steam_urls_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/steam_urls_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/web/store.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/store.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/web/web_session.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/web_session.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [src/web/web_session_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/web_session_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/web/web_token.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/web_token.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [src/web/web_token_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/src/web/web_token_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
-## tests/ (15)
+## tests/ (17)
 
 | File | Manual | AI Assisted | Vibecoded | Reviewed |
 |---|:---:|:---:|:---:|:---:|
@@ -252,51 +310,15 @@ Tick a box by replacing `⬜` with `✅`.
 | [tests/dll_resolution_report.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/dll_resolution_report.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/dxvk_evidence_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/dxvk_evidence_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/launch_summary_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/launch_summary_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [tests/login_warning.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/login_warning.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/path_resolution.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/path_resolution.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/preflight_integration_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/preflight_integration_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/runner_root_derivation.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/runner_root_derivation.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [tests/session_encryption.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/session_encryption.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/staged_launch_failure_tests.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/staged_launch_failure_tests.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/steam_runtime_install.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/steam_runtime_install.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/steam_runtime_runner_config.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/steam_runtime_runner_config.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/symlink_deployment.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/symlink_deployment.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-
-## vendor/steam-cdn/ (23)
-
-| File | Vendored | Altered | Reviewed |
-|---|:---:|:---:|:---:|
-| [vendor/steam-cdn/Cargo.lock](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/Cargo.lock) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/Cargo.toml](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/Cargo.toml) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/Cargo.toml.orig](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/Cargo.toml.orig) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/LICENSE](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/LICENSE) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/README.md](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/README.md) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/examples/download_manifest.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/examples/download_manifest.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/error.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/error.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/lib.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/lib.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/cdn/depot.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/cdn/depot.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/cdn/inner.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/cdn/inner.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/cdn/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/cdn/mod.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/crypto/aes256.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/crypto/aes256.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/crypto/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/crypto/mod.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/utils/base64.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/utils/base64.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/utils/lzma.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/utils/lzma.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/utils/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/utils/mod.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/web_api/content_service.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/web_api/content_service.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/web_api/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/web_api/mod.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/cdn/depot_chunk/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/cdn/depot_chunk/mod.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/cdn/manifest/buf.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/cdn/manifest/buf.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/cdn/manifest/error.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/cdn/manifest/error.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/cdn/manifest/file.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/cdn/manifest/file.rs) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-cdn/src/cdn/manifest/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-cdn/src/cdn/manifest/mod.rs) ★ | ✅ | ⬜ | ⬜ |
-
-## vendor/steam-vent-chat/ (5)
-
-| File | Vendored | Altered | Reviewed |
-|---|:---:|:---:|:---:|
-| [vendor/steam-vent-chat/.gitignore](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-vent-chat/.gitignore) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-vent-chat/Cargo.lock](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-vent-chat/Cargo.lock) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-vent-chat/Cargo.toml](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-vent-chat/Cargo.toml) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-vent-chat/README.md](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-vent-chat/README.md) ★ | ✅ | ⬜ | ⬜ |
-| [vendor/steam-vent-chat/src/lib.rs](https://github.com/Drackrath/Aurelia/blob/main/vendor/steam-vent-chat/src/lib.rs) ★ | ✅ | ⬜ | ⬜ |
 
 ---
 

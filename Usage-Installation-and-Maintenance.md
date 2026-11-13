@@ -191,7 +191,9 @@ aurelia install forget 1245620 --delete-files
 Installs, updates, verifies and workshop downloads share one download engine:
 
 - **Content servers.** Aurelia asks Steam for up to 20 content servers near you and orders
-  them least loaded first. China-only servers and proxies are skipped.
+  them least loaded first. China-only servers and proxies are skipped. Only servers that
+  support **HTTPS** are used when Steam offers any. Otherwise the download falls back to plain
+  HTTP with a warning (chunks are still checked, see below).
 - **Host pools.** Each depot downloads from a pool of 4 servers, spreading chunk requests
   across them. A failed chunk is retried up to 5 times with a growing pause (0.2 s up to
   3 s) on another server in the pool, and a server that fails 3 times in a row is set aside
@@ -205,6 +207,12 @@ Installs, updates, verifies and workshop downloads share one download engine:
   request is retried elsewhere instead of hanging the install.
 - **Reuse.** Data already on disk is SHA-1 checked chunk by chunk and kept when it matches,
   which is what makes [`install resume`](#install-resume) and [`verify`](#verify) cheap.
+- **Download limit.** [`config download-limit`](Usage-Configuration#config-download-limit)
+  caps all downloads together, in kbit/s. A running download follows a change within about
+  5 seconds.
+- **Safety checks.** Every downloaded chunk is size-capped and SHA-1 checked before it is
+  written, and a chunk that fails is fetched again. A depot manifest entry whose path or
+  symlink would point outside the game folder fails the install instead of being written.
 
 With `--json`, progress is a stream of single-line events on **stderr**:
 
@@ -238,6 +246,28 @@ useful for populating an install-drive picker.
 ```bash
 aurelia libraries
 aurelia libraries --json
+```
+
+## `duplicates`
+
+List games installed in more than one Steam library. Such a game has two appmanifests that
+disagree about what is installed, which is why it can report an available update on every
+check. No session required (a local, offline check).
+
+```text
+aurelia duplicates [--json]
+```
+
+For each game it names the copy to **keep** (the most recently updated one) and the copies to
+**remove**, with their size, then prints the `rm -rf <folder>` and `rm -f <appmanifest>`
+commands to remove them. It **deletes nothing itself**. Close Steam before removing anything,
+since Steam rewrites appmanifests on exit, and delete the appmanifest along with the folder.
+The `--json` output is `{ "duplicates": [ { "app_id", "name", "keep": { "install_path",
+"manifest_path", "last_updated", "build_id" }, "remove": [ { …, "size_bytes" } ] } ] }`.
+
+```bash
+aurelia duplicates
+aurelia duplicates --json
 ```
 
 ## `update`
@@ -367,8 +397,10 @@ aurelia import <APP_ID> <LIBRARY> [-p <windows|linux>] [--restart-steam]
 | `-r, --restart-steam` | Stop Steam for the operation and restart it afterward. |
 
 The install directory name comes from PICS, so Aurelia knows where to look under
-`steamapps/common`. Fails if the files aren't there (use [`install`](#install) to download) or
-if an appmanifest already exists (use [`relink`](#relink) to relocate it).
+`steamapps/common`. A name that isn't a single plain folder name is refused (see
+[Unsafe directory names](Usage-Global-Behavior)). Fails if the files aren't there (use
+[`install`](#install) to download) or if an appmanifest already exists (use
+[`relink`](#relink) to relocate it).
 
 ```bash
 aurelia import 1245620 D:\SteamLibrary

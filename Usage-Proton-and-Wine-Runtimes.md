@@ -109,3 +109,31 @@ aurelia proton default <VERSION>
 ```bash
 aurelia proton default GE-Proton9-20
 ```
+
+## `proton anticheat`
+
+Install a **Proton anti-cheat runtime**, the Steam tool a Windows game with EasyAntiCheat or
+BattlEye needs to run its anti-cheat under Proton. It installs through Steam like an official
+Proton build (needs an active session, with streamed progress) into the configured Steam
+library. Linux only.
+
+```text
+aurelia proton anticheat <eac|battleye> [--json]
+```
+
+| Runtime | Installs | Proton variable |
+| --- | --- | --- |
+| `eac` | Proton EasyAntiCheat Runtime (app 1826330) | `PROTON_EAC_RUNTIME` |
+| `battleye` | Proton BattlEye Runtime (app 1161040) | `PROTON_BATTLEYE_RUNTIME` |
+
+A runtime that is already installed (in any Steam library) is not downloaded again. You
+usually don't need this command: by default [`play`](Usage-Launching#anti-cheat-runtimes)
+installs a missing runtime by itself (see
+[`config anticheat-auto-install`](Usage-Configuration#config-anticheat-auto-install)), and every
+Proton launch of a game that ships the anti-cheat points Proton at the installed runtime. The
+`--json` output is `{ "name", "app_id", "env", "path", "status": "installed"|"already_installed" }`.
+
+```bash
+aurelia proton anticheat eac
+aurelia proton anticheat battleye --json
+```

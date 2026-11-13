@@ -2,6 +2,29 @@
 
 > Part of the **[Usage reference](Usage)**. · ← Previous: [Inventory, wallet & market](Usage-Inventory-Wallet-and-Market) · Next: [Proton & Wine runtimes](Usage-Proton-and-Wine-Runtimes) →
 
+Every `aurelia config` subcommand at a glance. The settings subcommands print the current
+value when run without one, and every subcommand honors `--json`.
+
+| Subcommand | Sets | Default |
+| --- | --- | --- |
+| [`show`](#config-show) | Prints the whole configuration. | |
+| [`protons`](#config-protons) | Lists installed Proton/Wine runtimes. | |
+| [`presence`](#config-presence) | Steam presence for friends and chat. | `offline` |
+| [`language`](#config-language) (alias `lang`) | Default Steam API language. | unset (system locale, else `english`) |
+| [`persona-wait`](#config-persona-wait) | How long `user` waits for Steam's answer. | `30` seconds |
+| [`country`](#config-country) (alias `cc`) | Default price country. | unset (system locale, else `US`) |
+| [`experimental`](#config-experimental) | Unlocks `login --openid` and `login --web-token`. | `false` |
+| [`steam-runtime-runner`](#config-steam-runtime-runner--steam-runtime-policy) | Wine/Proton runner of the Windows Steam runtime. | unset |
+| [`steam-runtime-policy`](#config-steam-runtime-runner--steam-runtime-policy) | Global Steam-integration policy for `play --steam`. | `auto` |
+| [`install-resume`](#config-install-resume) | Whether the daemon resumes interrupted installs. | `manual` |
+| [`download-limit`](#config-download-limit) | Global download limit in kbit/s. | `off` (no limit) |
+| [`shader-precache`](#config-shader-precache) | Vulkan shader pre-caching before `play` (Linux). | `auto` |
+| [`hide-uninstalled-launch-options`](#config-hide-uninstalled-launch-options) | Whether `launch-options` hides entries that aren't installed. | `on` |
+| [`anticheat-auto-install`](#config-anticheat-auto-install) | Whether `play` installs a missing Proton anti-cheat runtime. | `on` |
+| [`proxy`](#config-proxy) | HTTP(S) proxy. | none (direct connection) |
+| [`game`](#config-game) | Per-game launch settings. | |
+| [`clear-games`](#config-game) | Resets the per-game settings of every game. | |
+
 ## `config show`
 
 Print the current launcher configuration as JSON (library path, default Proton version,
@@ -141,6 +164,144 @@ aurelia config country ""          # clear it (back to the system locale, else U
 ```
 
 The `--json` output is `{ "country": "DE"|null }`.
+
+## `config experimental`
+
+View or set the **experimental-features** gate. While it is off, the experimental login
+options [`login --openid`](Usage-Authentication#login) and
+[`login --web-token`](Usage-Authentication#web-only-access---web-token) refuse to run. They prove
+your identity or enable the web-only commands, but can't create the full session that library,
+install and launch need.
+
+```text
+aurelia config experimental [true|false] [--json]
+```
+
+`AURELIA_EXPERIMENTAL=1` turns the gate on for a single run without saving it. The text output
+says so when the variable is set. The `--json` output is
+`{ "experimental", "env_override", "effective" }`, where `effective` is what this run uses.
+
+```bash
+aurelia config experimental           # print the current setting
+aurelia config experimental true      # allow login --openid / --web-token
+```
+
+## `config steam-runtime-runner` / `steam-runtime-policy`
+
+`steam-runtime-runner` sets the Wine/Proton runner that hosts the
+[Windows Steam runtime](Usage-Windows-Steam-Runtime). Pass an empty string to clear it.
+`steam-runtime-policy` sets the global default
+[Steam integration policy](Usage-Windows-Steam-Runtime#steam-integration-policy) (`auto`,
+`on` or `off`, default `auto`) for games whose own policy is `auto`. Both are described on the
+[Windows Steam runtime](Usage-Windows-Steam-Runtime) page.
+
+```text
+aurelia config steam-runtime-runner [<NAME>|""] [--json]
+aurelia config steam-runtime-policy [auto|on|off] [--json]
+```
+
+The `--json` outputs are `{ "steam_runtime_runner", "resolved_wine", "steam_runtime_supported" }`
+and `{ "steam_runtime_policy": "Auto"|"Enabled"|"Disabled" }`.
+
+## `config download-limit`
+
+View or set a **global download limit**, in kbit/s (`8000` = 1 MB/s). It caps all depot
+downloads of one Aurelia process together: installs, updates, `verify` repairs and Workshop
+downloads. Through the [session daemon](Usage-Session-Daemon) that means every download it
+runs. `0` or `off` (also `none`, `unlimited`) removes the limit, which is the default.
+
+```text
+aurelia config download-limit [<KBIT>|off] [--json]
+```
+
+Running downloads pick up a change within about 5 seconds, so you can throttle or unthrottle an
+install while it runs. The text output shows the limit in both units, e.g.
+`Download limit: 80000 kbit/s (10.0 MB/s)`. The `--json` output is
+`{ "download_limit_kbit": <n> }` (`0` = no limit).
+
+```bash
+aurelia config download-limit            # print the current limit
+aurelia config download-limit 80000      # cap downloads at 80000 kbit/s (10 MB/s)
+aurelia config download-limit off        # no limit
+```
+
+## `config shader-precache`
+
+View or set **Vulkan shader pre-caching** before [`play`](Usage-Launching#shader-pre-caching)
+on Linux.
+
+```text
+aurelia config shader-precache [auto|off] [--json]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `auto` (default) | Like Steam: replay the game's Steam pipeline cache with `fossilize_replay` before launch, and point the driver shader caches at `steamapps/shadercache/<appid>`. |
+| `off` | No pre-caching. Shaders compile while the game runs. |
+
+A change applies to the next launch. The `--json` output is
+`{ "shader_precache": "auto"|"off" }`.
+
+## `config hide-uninstalled-launch-options`
+
+View or set whether [`launch-options`](Usage-Depots-and-Branches#launch-options) hides entries
+whose executable isn't installed, for an installed game.
+
+```text
+aurelia config hide-uninstalled-launch-options [on|off] [--json]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `on` (default) | List only the entries `play` can start. |
+| `off` | List every entry. `play` still refuses one whose executable isn't installed. |
+
+The `--json` output is `{ "hide_uninstalled_launch_options": true|false }`.
+
+## `config anticheat-auto-install`
+
+View or set whether [`play`](Usage-Launching#anti-cheat-runtimes) installs a missing
+**Proton anti-cheat runtime** (EasyAntiCheat or BattlEye) for a game that ships one, before a
+Proton launch, like Steam does. Linux only.
+
+```text
+aurelia config anticheat-auto-install [on|off] [--json]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `on` (default) | Download the runtime before the Proton launch. |
+| `off` | Never download. Install it yourself with [`proton anticheat`](Usage-Proton-and-Wine-Runtimes#proton-anticheat). |
+
+A change applies to the next launch. The `--json` output is
+`{ "anticheat_auto_install": true|false }`.
+
+## `config proxy`
+
+View or set the **network proxy** for all HTTP(S) traffic: the Steam web endpoints, depot
+downloads, and Proton/plugin release lookups. The Steam CM connection itself is not proxied.
+
+```text
+aurelia config proxy [<URL>] [-n <LIST>] [--json]
+aurelia config proxy --clear
+```
+
+| Option | Description |
+| --- | --- |
+| `<URL>` | Proxy URL, e.g. `http://host:8080`, `http://user:pass@host:8080` or `socks5://host:1080`. An invalid URL is rejected. An empty string removes the proxy. |
+| `-n, --no-proxy <LIST>` | Comma-separated hosts/domains that bypass the proxy, e.g. `localhost,127.0.0.1,.internal`. |
+| `-c, --clear` | Remove the proxy and the bypass list (back to a direct connection). |
+
+A change takes effect on the next command. A running [session daemon](Usage-Session-Daemon)
+keeps its old setting until restarted (`aurelia daemon stop`). An `HTTP_PROXY`, `HTTPS_PROXY`
+or `ALL_PROXY` environment variable still overrides this setting. The `--json` output is
+`{ "url", "no_proxy" }`.
+
+```bash
+aurelia config proxy                                   # print the current proxy
+aurelia config proxy socks5://127.0.0.1:1080 -n localhost
+aurelia config proxy --clear
+```
 
 ## `config game`
 

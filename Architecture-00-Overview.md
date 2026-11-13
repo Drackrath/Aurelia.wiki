@@ -31,6 +31,19 @@ so every page carries a *launch-relevant notes* section.
 > | `src/steam_client/players.rs`, `events.rs` | Current player counts, active store events | v0.1.38 |
 > | `src/steam_client/ident.rs`, `profile.rs`, `wishlist.rs` | User identifiers, CM profiles, wishlists (replace the Community XML lookup) | v0.1.38 |
 > | `src/web/discovery.rs` | `news` and `reviews` from public web endpoints | v0.1.38 |
+>
+> The pages were rechecked against v0.2.5 (`main` at `7b3e3c8`). References written with
+> the current module paths (`src/core/utils.rs`, `src/steam_client/*.rs`, …) were updated
+> to that commit; old flat paths such as `src/main.rs:2725` stay approximate. Modules added
+> since v0.2.0:
+>
+> | Module | Role | Since |
+> |---|---|---|
+> | `src/core/atomic.rs` | `write_atomic` / `write_private`: temp file, fsync, rename for config and state files | v0.2.1 |
+> | `src/core/secret.rs` | `Secret`: redacted `Debug`, zeroized on drop, for tokens, password and cookies | v0.2.1 |
+> | `src/compat/anticheat.rs` | `AntiCheat` (EAC, BattlEye): detect a game's anti-cheat, runtime env for Proton | v0.2.4 |
+> | `src/steam_client/anticheat.rs` | `ensure_anticheat_runtimes`: auto-download of the Proton anti-cheat runtimes before a launch | v0.2.4 |
+> | `src/launch/game_process.rs` | `GameProcess`: a child or a UAC-elevated (`runas`) Windows game process | v0.2.4 |
 
 ---
 
@@ -39,23 +52,23 @@ so every page carries a *launch-relevant notes* section.
 | # | Page | Subsystem | Key files |
 |---|------|-----------|-----------|
 | 00 | _this page_ | Overview, layout, end-to-end launch flow |  |
-| 01 | [CLI & Entrypoint](Architecture-01-CLI-and-Entry) | clap command tree, dispatch, `main()` | `main.rs`, `lib.rs` |
-| 02 | [Config & Models](Architecture-02-Config-and-Models) | `LauncherConfig`, `GameConfig`, `GameRunner`, data models | `config.rs`, `models.rs`, `store.rs` |
-| 03 | [Steam Client Core](Architecture-03-Steam-Client-Core) | connection, auth, session, host-Steam process | `steam_client.rs`, `steam_client/client.rs`, `process.rs` |
+| 01 | [CLI & Entrypoint](Architecture-01-CLI-and-Entry) | clap command tree, dispatch, `main()` | `main.rs`, `cli.rs`, `commands/*`, `lib.rs` |
+| 02 | [Config & Models](Architecture-02-Config-and-Models) | `LauncherConfig`, `GameConfig`, `GameRunner`, data models | `core/{config,models,atomic,secret}.rs`, `web/store.rs` |
+| 03 | [Steam Client Core](Architecture-03-Steam-Client-Core) | connection, auth, session, host-Steam process | `steam_client.rs`, `steam_client/{client,process}.rs` |
 | 04 | [Content & Install](Architecture-04-Steam-Content-Install) | 4-phase download pipeline, manifests, install/move | `steam_client/{content,install,manifests,manage}.rs` |
-| 05 | [Steam Library & Launch](Architecture-05-Steam-Library-Launch) | owned library, `play_game`, launch-entry selection | `steam_client/{library,launch}.rs` |
-| 06 | [Social](Architecture-06-Steam-Social) | friends, chat, web session | `steam_client/{chat,friends}.rs`, `web_session.rs` |
+| 05 | [Steam Library & Launch](Architecture-05-Steam-Library-Launch) | owned library, `play_game`, launch-entry selection | `steam_client/{library,launch,anticheat}.rs` |
+| 06 | [Social](Architecture-06-Steam-Social) | friends, chat, web session | `steam_client/{chat,friends}.rs`, `web/web_session.rs` |
 | 07 | [Workshop & Market](Architecture-07-Steam-Workshop-Market) | Workshop, Community Market (read-only) | `steam_client/{workshop,workshop_manifest,market}.rs` |
-| 08 | [Library & Local Library](Architecture-08-Library-Local) | owned+installed merge, on-disk scan, CM list | `library.rs`, `local_library.rs`, `cm_list.rs` |
-| 09 | [**Launch Pipeline**](Architecture-09-Launch-Pipeline) | the 10-stage staged launch pipeline | `launch/pipeline.rs`, `launch/stages/*` |
+| 08 | [Library & Local Library](Architecture-08-Library-Local) | owned+installed merge, on-disk scan, collections, depot browser, CM list | `library/{mod,local_library,collections,depot_browser}.rs`, `web/cm_list.rs` |
+| 09 | [**Launch Pipeline**](Architecture-09-Launch-Pipeline) | the 13-stage staged launch pipeline | `launch/pipeline.rs`, `launch/stages/*`, `launch/game_process.rs` |
 | 10 | [Launch Validators & DLL](Architecture-10-Launch-Validators-DLL) | invariants, override conflicts, DXVK/VKD3D resolution | `launch/validators/*`, `launch/dll_provider_resolver.rs` |
-| 11 | [**Proton & Runners**](Architecture-11-Proton-Runners) | runtime download/discovery, the `Runner` trait | `proton.rs`, `infra/runners/*` |
-| 12 | [Cloud Sync & Relocate](Architecture-12-Cloud-Relocate) | Steam Cloud sync, library-folder moves | `cloud_sync.rs`, `relocate.rs` |
+| 11 | [**Proton & Runners**](Architecture-11-Proton-Runners) | runtime download/discovery, anti-cheat runtimes, the `Runner` trait | `compat/{proton,anticheat}.rs`, `infra/runners/*` |
+| 12 | [Cloud Sync & Relocate](Architecture-12-Cloud-Relocate) | Steam Cloud sync, library-folder moves | `library/{cloud_sync,relocate}.rs` |
 | 13 | [Daemon](Architecture-13-Daemon) | shared-session daemon, IPC, background installs | `daemon/*` |
 | 14 | [Logging Infra](Architecture-14-Infra-Logging) | tracing, per-launch session logs, Wine log analysis | `infra/logging/*` |
-| 15 | [Utils & Misc](Architecture-15-Utils-and-Misc) | `build_runner_command`, prefix resolution, running/stop | `utils.rs`, `running.rs`, `proc_admin.rs`, `luxtorpeda.rs`, … |
-| 16 | [Test Suite](Architecture-16-Tests) | launch/Proton-focused integration tests | `tests/*` |
-| 17 | [**umu Runner**](Architecture-17-umu-Runner) | the `UmuRunner` (umu-launcher Proton backend) | `infra/runners/umu.rs`, `launch/stages/resolve_components.rs` |
+| 15 | [Utils & Misc](Architecture-15-Utils-and-Misc) | `build_runner_command`, prefix resolution, running/stop, output routing | `core/{utils,output,atomic,secret}.rs`, `compat/{running,proc_admin,luxtorpeda}.rs`, … |
+| 16 | [Test Suite](Architecture-16-Tests) | integration tests and the unit-test modules | `tests/*`, `src/**/*_tests.rs` |
+| 17 | [**umu Runner**](Architecture-17-umu-Runner) | umu-launcher plugin, wired into `WineTkgRunner` | `compat/umu.rs`, `compat/plugin.rs`, `launch/stages/resolve_components.rs` |
 
 ---
 
@@ -63,38 +76,51 @@ so every page carries a *launch-relevant notes* section.
 
 ```
 src/
-├── main.rs ............... CLI command tree (clap) + per-command handlers  → [01]
-├── lib.rs ............... crate module declarations
-├── config.rs ........... LauncherConfig / GameConfig / GameRunner          → [02]
-├── models.rs ........... domain types (games, depots, launch info)         → [02]
-├── store.rs ............ storefront HTTP lookup (info --extended)          → [02]
-├── steam_client.rs ..... SteamClient: one steam-vent Connection            → [03]
+├── main.rs ............... entry, daemon forwarding gate, dispatch to cmd_*  → [01]
+├── cli.rs ................ clap command tree                                 → [01]
+├── commands/ ............. per-command handlers (cmd_*)                      → [01]
+├── lib.rs ................ crate modules: compat, core, infra, launch, library, steam_client, web
+├── core/
+│   ├── config.rs ......... LauncherConfig / GameConfig / GameRunner          → [02]
+│   ├── models.rs ......... domain types (games, depots, launch info)         → [02]
+│   ├── atomic.rs / secret.rs ..... atomic writes, redacted secrets           → [02] [15]
+│   ├── utils.rs .......... build_runner_command, prefix resolution, helpers  → [15]  ★
+│   ├── output.rs ......... stdout/stdin routing (standalone vs daemon)       → [15]
+│   └── acf.rs / error.rs / locale.rs / net.rs / session_crypto.rs
+├── web/ .................. storefront, OpenID, web session/tokens, CM list   → [02] [06] [08]
+├── steam_client.rs ....... SteamClient: one steam-vent Connection            → [03]
 │   └── steam_client/
 │       ├── client.rs ........ connect / login / session                    → [03]
 │       ├── process.rs ....... host-Steam + game process control            → [03]
-│       ├── content.rs ....... CDN content fetch
+│       ├── content.rs ....... CDN servers, depot keys, CDN tokens          → [04]
 │       ├── install.rs ....... 4-phase install pipeline                     → [04]
-│       ├── manifests.rs ..... PICS + depot + appmanifest.acf
-│       ├── manage.rs ........ uninstall/move/relink/import, DLC
+│       ├── manifests.rs ..... PICS + depot + appmanifest.acf               → [04]
+│       ├── manage.rs ........ uninstall/move/relink/import, DLC            → [04]
 │       ├── library.rs ....... owned library (PICS)                         → [05]
 │       ├── launch.rs ........ play_game: launch-entry selection + dispatch → [05]  ★
+│       ├── anticheat.rs ..... EAC/BattlEye runtime auto-download           → [05] [11]
 │       ├── chat.rs / friends.rs ..... social                               → [06]
-│       └── workshop*.rs / market.rs . workshop + market                    → [07]
-├── library.rs / local_library.rs / cm_list.rs ... library views            → [08]
-├── launch/ ............. STAGED LAUNCH PIPELINE                             → [09]  ★★
+│       ├── workshop*.rs / market.rs . workshop + market                    → [07]
+│       └── store, tags, profile, wishlist, … modules (store queries)
+├── library/ .............. library merge, local scan, collections,
+│                           depot browser                                   → [08]
+│   └── cloud_sync.rs / relocate.rs ..... Cloud + moves                     → [12]
+├── launch/ ............... STAGED LAUNCH PIPELINE                          → [09]  ★★
 │   ├── pipeline.rs ......... PipelineContext + orchestration
-│   ├── stages/ ............. 10 ordered stages (resolve → build → spawn)
+│   ├── stages/ ............. 13 ordered stages (resolve → build → spawn)
+│   ├── game_process.rs ..... child or UAC-elevated Windows game process     → [09]
 │   ├── validators/ ......... pre-launch invariants & override checks        → [10]
 │   └── dll_provider_resolver.rs ... DXVK/VKD3D/NVAPI resolution             → [10]
-├── proton.rs ........... Proton/Wine-GE download manager + discovery        → [11]  ★
+├── compat/
+│   ├── proton.rs ......... Proton/Wine-GE download manager + discovery      → [11]  ★
+│   ├── anticheat.rs ...... anti-cheat detection + Proton runtime env        → [11]
+│   ├── umu.rs / plugin.rs  umu-launcher plugin (downloaded umu-run)         → [17]  ★★
+│   ├── luxtorpeda.rs ..... native-engine plugin manager                     → [15]
+│   └── running.rs / proc_admin.rs ..... running-game tracking & stop        → [15]
 ├── infra/
 │   ├── runners/ ........ Runner trait + WineTkgRunner + LuxtorpedaRunner    → [11]  ★★
 │   └── logging/ ........ tracing + per-launch session logs                  → [14]
-├── cloud_sync.rs / relocate.rs ........ Cloud + moves                       → [12]
-├── daemon/ ............. shared-session daemon + IPC                        → [13]
-├── utils.rs ............ build_runner_command, prefix resolution, helpers   → [15]  ★
-├── running.rs / proc_admin.rs ......... running-game tracking & stop        → [15]
-└── luxtorpeda.rs ....... native-engine plugin manager                      → [15]
+└── daemon/ ............... shared-session daemon + IPC                      → [13]
 
 ★ = on the launch path  ★★ = primary umu integration surface
 ```
@@ -108,85 +134,98 @@ substitutes for direct Proton invocation.
 
 ```
 aurelia play <appid> [--proton X|--steam|--native-engine|--windows]
-  │  main.rs::cmd_play  (main.rs:2725)
+  │  commands/launch.rs::cmd_play  (launch.rs:231)
   │    • resolve runner: --proton → per-game forced_proton_version → global proton_version
   │    • pre-launch update check
   ▼
-SteamClient::play_game            (steam_client/launch.rs:8)
-  │    • get_product_info → parse_launch_info_from_vdf → pick installed launch entry
-  │    • decide native_windows vs Proton   (launch.rs:82-94)
-  │    • Cloud sync_down  (launch.rs:117)         ◀── pre-launch bracket
+SteamClient::play_game            (steam_client/launch.rs:286)
+  │    • get_product_info → select_launch_entry → pick installed launch entry
+  │    • decide native_windows vs Proton   (launch.rs:353)
+  │    • anti-cheat runtimes (ensure_anticheat_runtimes, launch.rs:400)
+  │    • Cloud sync_down  (launch.rs:436)         ◀── pre-launch bracket
   │
-  ├─ native_windows ─▶ spawn_windows_native        (no pipeline, no Proton)
+  ├─ native_windows ─▶ spawn_windows_native  (no pipeline, no Proton;
+  │                     retried elevated via UAC/runas on ERROR_ELEVATION_REQUIRED)
   │
-  └─ else ─▶ spawn_game_process   (steam_client/process.rs:345)
+  └─ else ─▶ spawn_game_process   (steam_client/process.rs:538)
                 │  builds PipelineContext, runs LaunchPipeline::with_default_stages()
                 ▼
         ┌──────────────── STAGED LAUNCH PIPELINE (launch/pipeline.rs) ─────────────┐
-        │ 1 ResolveGame        exe/cwd/install dir                                 │
-        │ 2 ResolveProfile     merge LauncherConfig + GameConfig + UserAppConfig   │
-        │ 3 ResolveComponents  pick Runner: Native / WineTkg / Luxtorpeda   ★ umu  │
-        │ 4 ResolveDllProviders  DXVK/VKD3D/NVAPI choices                  ★ umu?  │
-        │ 5 PreparePrefix      compatdata/pfx, symlink DLLs                ★ umu   │
-        │ 6 BuildEnvironment   (delegates to runner.build_env)                     │
-        │ 7 BuildCommand       runner.build_command → utils::build_runner_command  │
-        │                       → "proton run <exe>" | "wine <exe>"         ★★ umu │
-        │ 8 Preflight          last invariant checks                              │
-        │ 9 SpawnProcess       spawn child, register in running.rs                 │
-        │ 10 Finalize          summary.json, log scan                             │
+        │ 1 ResolveGame         install dir must exist                             │
+        │ 2 ResolveProfile      merge LauncherConfig + GameConfig + UserAppConfig  │
+        │ 3 ResolveGameFixups   data-driven per-game fixups, anti-cheat env        │
+        │ 4 ResolveComponents   pick Runner: Native / WineTkg / Luxtorpeda,        │
+        │                        umu plugin (ctx.use_umu)                   ★ umu  │
+        │ 5 ResolveDllProviders DXVK/VKD3D/NVAPI choices                           │
+        │ 6 PreparePrefix       compatdata/pfx in the game's library, DLL symlinks │
+        │ 7 BuildEnvironment    (delegates to runner.build_env)                    │
+        │ 8 BuildCommand        runner.build_command → utils::build_runner_command │
+        │                        → "proton run <exe>" | "wine <exe>",              │
+        │                        or "umu-run <exe>" when use_umu            ★★ umu │
+        │ 9 PrecacheShaders     optional shader pre-cache                          │
+        │ 10 Preflight          last invariant checks                              │
+        │ 11 ApplyLaunchScript  per-game launch script wrapper                     │
+        │ 12 SpawnProcess       spawn child, register in running.rs                │
+        │ 13 Finalize           summary.json, log scan                             │
         └──────────────────────────────────────────────────────────────────────────┘
-                │  child.wait()  (blocks — runs inside the daemon process)
+                │  child.wait()  (blocking pool — runs inside the daemon process)
                 ▼
-        Cloud sync_up  (launch.rs:164)             ◀── post-launch bracket
+        Cloud sync_up  (launch.rs:557)             ◀── post-launch bracket
 ```
 
 **Key facts that shape the integration** (each detailed on its page):
 
 - **Single command chokepoint.** Every Proton/Wine command is emitted by
-  `utils::build_runner_command` ([utils.rs:6](https://github.com/Drackrath/Aurelia/blob/main/src/utils.rs#L6)). It produces
-  `proton run <exe>` or bare `wine <exe>` and nothing else. This is the one place the
-  `umu-run` shape is added. See [15].
-- **One trait, swappable runners.** `Runner` ([infra/runners/trait.rs:32](https://github.com/Drackrath/Aurelia/blob/main/src/infra/runners/trait.rs#L32))
-  has `name / prepare_prefix / build_env / build_command / launch`. `WineTkgRunner`
-  (Proton) and `LuxtorpedaRunner` (native) already prove the trait spans very different
-  backends. A `UmuRunner` is the third impl. See [11].
+  `utils::build_runner_command` ([utils.rs:123](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils.rs#L123)). It produces
+  `proton run <exe>` or bare `wine <exe>` and nothing else. With umu active,
+  `WineTkgRunner::build_command` skips it and spawns the plugin's `umu-run` directly,
+  with `GAMEID` and `PROTONPATH` in the env. See [11], [15], [17].
+- **One trait, swappable runners.** `Runner` ([infra/runners/trait.rs:109](https://github.com/Drackrath/Aurelia/blob/main/src/infra/runners/trait.rs#L109))
+  has `name / prepare_prefix / build_env / build_command / launch`. `NativeRunner`,
+  `WineTkgRunner` (Proton) and `LuxtorpedaRunner` (native engine) implement it. umu did
+  not become a fourth impl: it is a mode of `WineTkgRunner` (`ctx.use_umu` / `ctx.umu_run`).
+  See [11], [17].
 - **Runner selection is one branch.** `ResolveComponentsStage`
-  ([launch/stages/resolve_components.rs:79](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/resolve_components.rs#L79))
-  maps a `LaunchTarget` to a runner. A `GameRunner::Umu` (config) flows here. See [09].
-- **Config has a template.** `GameRunner::{Auto,Luxtorpeda}` and the
-  `luxtorpeda_enabled`/`luxtorpeda_path` pair are the exact precedent for
-  `GameRunner::Umu` + `umu_enabled`/`umu_path`. See [02].
-- **Prefix is resolved centrally.** `utils::steam_wineprefix_for_game`
-  ([utils.rs:1225](https://github.com/Drackrath/Aurelia/blob/main/src/utils.rs#L1225)) yields `<library>/steamapps/compatdata/<appid>/pfx`.
-  umu consumes this (`WINEPREFIX` = `pfx`, `STEAM_COMPAT_DATA_PATH` = its parent). See [15].
-- **Process tracking keys on env, not PIDs.** `stop_game`
-  ([steam_client/process.rs:120](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs#L120)) sweeps
-  `/proc/*/environ` for `STEAM_COMPAT_APP_ID=<appid>`, so the umu invocation **must**
-  export `STEAM_COMPAT_APP_ID` or `aurelia stop` can't find re-parented children. See [15].
-- **DLL ownership overlaps.** Aurelia currently *owns* DXVK/VKD3D deployment and
-  `WINEDLLOVERRIDES` ([dll_provider_resolver.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/dll_provider_resolver.rs)).
-  umu (via protonfixes + the Proton runtime) does the same. The plan must pick **one**
-  authoritative owner when umu is active. See [10].
+  ([launch/stages/resolve_components.rs:238](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/resolve_components.rs#L238))
+  maps a `LaunchTarget` to a runner and turns umu on for a one-off `play --umu`, or for a
+  game pinned to `GameRunner::Umu` while `umu_enabled` is set (`wants_umu`). See [09].
+- **Prefix is resolved centrally.** `utils::wineprefix_for_game`
+  ([utils.rs:2063](https://github.com/Drackrath/Aurelia/blob/main/src/core/utils.rs#L2063)), also reached via `steam_wineprefix_for_game`,
+  yields the shared master prefix or, in per-game mode, `proton_compat_prefix`:
+  `<library>/steamapps/compatdata/<appid>/pfx`, where `<library>` is the library that holds
+  the game (`game_library_root`), not the configured default library. umu consumes this (`WINEPREFIX` = `pfx`, `STEAM_COMPAT_DATA_PATH` = its parent). See [15].
+- **Process tracking keys on env, not only PIDs.** `stop_game`
+  ([steam_client/process.rs:171](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs#L171)) sweeps
+  `/proc/*/environ` for `STEAM_COMPAT_APP_ID=<appid>` (`kill_processes_for_app`), so the umu
+  invocation **must** export `STEAM_COMPAT_APP_ID` or `aurelia stop` can't find re-parented
+  children. The recorded PID tree is only killed while the record still owns that PID. See [15].
+- **DLL ownership overlaps.** Aurelia *owns* DXVK/VKD3D deployment and
+  `WINEDLLOVERRIDES` ([dll_provider_resolver.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/dll_provider_resolver.rs)),
+  and keeps doing so when umu is active: DLL resolution, symlinks and overrides all still
+  run. umu (via protonfixes + the Proton runtime) can touch the same DLLs. Overrides are
+  merged per DLL name, so user, fixup and computed entries no longer replace each other
+  wholesale. See [10].
 - **Launch runs inside the daemon.** `play` is forwarded to the shared-session daemon,
   so the umu/game process is parented to the long-lived daemon, not the CLI. See [13].
 - **Output capture is file-based.** The runner redirects child stderr to
   `WINE_LOG_OUTPUT=<config_dir>/logs/wine_<appid>.log`, which the pipeline scans for
-  graphics evidence. umu's stderr must be wired into the same sink. See [14].
+  graphics evidence; stdout goes through the log relay (`relay::child_stdio`). `umu-run` is
+  spawned by the same `WineTkgRunner::launch`, so its stderr lands in the same sink. See [14].
 
 ---
 
 ## What umu brings (and why this integration is wanted)
 
 `umu-launcher` (the Unified Launcher, formerly ULWGL) is the same tool Lutris, Heroic,
-and Bottles use to run Proton games **outside Steam**. It contributes two things Aurelia
-does *not* do today:
+and Bottles use to run Proton games **outside Steam**. It contributes two things Aurelia's own
+Proton path does *not* do (Aurelia now ships umu as an opt-in plugin, see [17]):
 
 1. **The Steam Linux Runtime container** (pressure-vessel / `SteamLinuxRuntime_sniper`):
    Aurelia currently launches Proton/Wine directly *without* the SLR container, so games
    relying on the container's bundled libraries can mis-behave (the README's Luxtorpeda
    note explicitly calls this out). umu sets the container up automatically.
 2. **protonfixes**: a community database of per-game launch fixes, keyed by `GAMEID` +
-   `STORE`, applied automatically.
+   `STORE`, applied automatically. Aurelia sets `GAMEID` to the plain app id and no `STORE`.
 
 The trade-off (DLL/runtime ownership, an extra runtime dependency, container overhead) is
 covered in [17. The umu-launcher Runner](Architecture-17-umu-Runner).

@@ -35,7 +35,15 @@ easily. The daemon collapses that to a **single logon per daemon lifetime**.
 - **One server.** Start `aurelia daemon` once (e.g. at Heroic startup). It restores the
   saved session in the background and listens on a per-user endpoint: a Unix domain socket
   (`$XDG_RUNTIME_DIR/aurelia-<uid>.sock`) on Linux/macOS, or a named pipe
-  (`\\.\pipe\aurelia-<user>`) on Windows.
+  (`\\.\pipe\aurelia-<user>`) on Windows. Without an (absolute) `XDG_RUNTIME_DIR`, the
+  socket goes to a private `aurelia-<uid>` folder in the temp directory
+  (`/tmp/aurelia-<uid>/`) instead.
+- **Only you can connect.** On Linux/macOS the socket is readable and writable by your user
+  only (`0600`). Its folder is created private (`0700`), or tightened to that if others can
+  write to it, and the daemon drops connections from any other user. A client refuses a
+  socket that another user owns, or a socket folder that another user owns or can write to
+  (unless you chose the socket with `AURELIA_DAEMON_SOCKET`). The command then runs without
+  that daemon.
 - **One daemon per config folder.** With a non-default `AURELIA_CONFIG_DIR`, the endpoint name
   gets a short suffix derived from that folder (`aurelia-<uid>-<tag>.sock`,
   `\\.\pipe\aurelia-<user>-<tag>`), so a launcher with its own config folder gets its own
@@ -49,7 +57,14 @@ easily. The daemon collapses that to a **single logon per daemon lifetime**.
   resolved against the folder you ran the command in, not the daemon's. If no daemon is
   running, an invocation **auto-spawns** one and then connects.
 - **Opt out.** Set `AURELIA_NO_DAEMON=1` to force a command to run standalone (its own
-  one-off logon), bypassing the daemon entirely.
+  one-off logon), bypassing the daemon entirely. `AURELIA_NO_SPAWN=1` still uses a running
+  daemon but never starts one: with none running, the command runs standalone. It is meant
+  for a driver that starts and stops the daemon itself.
+- **Idle timeout.** The daemon keeps running until `aurelia daemon stop`. Set
+  **`AURELIA_DAEMON_IDLE_TIMEOUT`** to a number of minutes in the daemon's environment (an
+  auto-started daemon inherits it from the command that started it) to let it exit once no
+  command has used it for that long and no install or game is running. The next command
+  starts a new daemon, which logs on to Steam again. Unset or `0` means no timeout.
 - **Logs follow the caller.** Logs a forwarded command produces are sent back to its
   terminal at the caller's `-v` level, not the daemon's. A verbose `play` also receives the
   daemon's own background activity (reconnects, heartbeats, liveness probes), prefixed

@@ -10,7 +10,7 @@ aurelia <COMMAND> [OPTIONS]
 Run `aurelia --help` for a summary, or `aurelia <COMMAND> --help` for the options
 of a specific command. `--version` prints the build version.
 
-This reference matches **v0.1.41**.
+This reference matches **v0.2.5**.
 
 ## Contents
 
@@ -55,6 +55,7 @@ sub-bullets below jump straight to a command.
   - [`install forget`](Usage-Installation-and-Maintenance#install-forget)
   - [Download behaviour](Usage-Installation-and-Maintenance#download-behaviour)
   - [`libraries`](Usage-Installation-and-Maintenance#libraries)
+  - [`duplicates`](Usage-Installation-and-Maintenance#duplicates)
   - [`update`](Usage-Installation-and-Maintenance#update)
   - [`verify`](Usage-Installation-and-Maintenance#verify)
   - [`uninstall`](Usage-Installation-and-Maintenance#uninstall)
@@ -65,6 +66,7 @@ sub-bullets below jump straight to a command.
   - [`enable` / `disable`](Usage-Installation-and-Maintenance#enable--disable)
 - [Launching](Usage-Launching)
   - [`play`](Usage-Launching#play)
+  - [`shaders`](Usage-Launching#shaders)
   - [`launch-targets`](Usage-Launching#launch-targets)
   - [`running`](Usage-Launching#running)
   - [`stop`](Usage-Launching#stop)
@@ -115,15 +117,23 @@ sub-bullets below jump straight to a command.
   - [`config install-resume`](Usage-Configuration#config-install-resume)
   - [`config language`](Usage-Configuration#config-language)
   - [`config country`](Usage-Configuration#config-country)
+  - [`config experimental`](Usage-Configuration#config-experimental)
+  - [`config steam-runtime-runner` / `steam-runtime-policy`](Usage-Configuration#config-steam-runtime-runner--steam-runtime-policy)
+  - [`config download-limit`](Usage-Configuration#config-download-limit)
+  - [`config shader-precache`](Usage-Configuration#config-shader-precache)
+  - [`config hide-uninstalled-launch-options`](Usage-Configuration#config-hide-uninstalled-launch-options)
+  - [`config anticheat-auto-install`](Usage-Configuration#config-anticheat-auto-install)
+  - [`config proxy`](Usage-Configuration#config-proxy)
   - [`config game`](Usage-Configuration#config-game)
 - [Proton & Wine runtimes](Usage-Proton-and-Wine-Runtimes)
   - [`proton list`](Usage-Proton-and-Wine-Runtimes#proton-list)
   - [`proton install`](Usage-Proton-and-Wine-Runtimes#proton-install)
   - [`proton uninstall`](Usage-Proton-and-Wine-Runtimes#proton-uninstall)
   - [`proton default`](Usage-Proton-and-Wine-Runtimes#proton-default)
+  - [`proton anticheat`](Usage-Proton-and-Wine-Runtimes#proton-anticheat)
 - [Windows Steam runtime](Usage-Windows-Steam-Runtime)
   - [Steam integration policy](Usage-Windows-Steam-Runtime#steam-integration-policy)
-  - [`steam-runtime install` / `repair` / `uninstall` / `login` / `status`](Usage-Windows-Steam-Runtime)
+  - [`steam-runtime install` / `repair` / `uninstall` / `login` / `stop` / `status`](Usage-Windows-Steam-Runtime)
   - [Runtime authentication](Usage-Windows-Steam-Runtime#runtime-authentication)
 - [Luxtorpeda native-engine plugin](Usage-Luxtorpeda-Plugin)
 - [umu-launcher plugin](Usage-umu-launcher-Plugin)

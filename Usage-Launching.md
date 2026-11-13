@@ -8,7 +8,7 @@ Launch a game and wait for it to exit. Requires an active session. If Steam Clou
 enabled, saves are synced down before launch and up afterward.
 
 ```text
-aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] [-n | -u] [-x <PATH> | -X] [-N]
+aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] [-n | -u] [-x <PATH> | -X] [--launch-option <ID>] [-N] [-k] [-L <SECS>]
 ```
 
 | Option | Description |
@@ -22,7 +22,10 @@ aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] 
 | `-u, --umu` | Wrap this launch through the [umu-launcher](Usage-umu-launcher-Plugin) plugin (Proton via `umu-run`, Linux only). Installs the plugin on first use. Combine with `--proton` to pick the Proton build umu runs. Conflicts with `--windows`/`--native-engine`. |
 | `-x, --script <PATH>` | Wrap this launch with a specific [launch script](Usage-Launch-Scripts), overriding the per-game config and the auto-detected script. |
 | `-X, --no-script` | Bypass all launch scripts for this launch. |
+| `--launch-option <ID>` | Start this entry from [`launch-options`](Usage-Depots-and-Branches#launch-options), by its id, instead of the default one. Refused before any update if the id doesn't exist, if it starts a different build than `--platform`/`--proton` ask for, or if its executable isn't installed. |
 | `-N, --no-update` | Skip the automatic update check and install before launching. Ignored for Family-Shared games, where the update is mandatory. The old spelling `--noupdate` still works as an alias. |
+| `-k, --skip-shaders` | Launch without pre-compiling Vulkan shaders first (like Steam's "Skip"), see [Shader pre-caching](#shader-pre-caching). |
+| `-L, --launch-timeout <SECS>` | For a game that lives in the in-Wine Steam runtime's own library (launched through that Steam), how long to wait for the game to appear (default 300). Time Steam spends processing Vulkan shaders doesn't count. |
 
 Platform behavior:
 
@@ -31,6 +34,11 @@ Platform behavior:
   refused up front with an explanation: `--proton`, `--platform linux`,
   `--steam-mode runtime`, `--umu` and `--native-engine`. For Steamworks/DRM, use
   `--steam` with your installed Steam client.
+  A game that needs **administrator rights** (for example one with a kernel-level
+  anti-cheat) is started again through the Windows **UAC prompt**, like Steam does. Declining
+  the prompt fails the launch. Environment variables Aurelia sets for the game (such as
+  `SteamAppId`) don't reach a game started this way, so it finds its app id through
+  `steam_appid.txt`, and its output isn't saved to the launch log.
 - **On Linux**, native Linux builds run directly. Windows builds run through Proton/Wine.
   Use `--proton <ver>` to pin a specific runner (see `config protons` for available names).
   The launch entry is chosen by the **installed depot**: Aurelia picks the executable that
@@ -85,6 +93,60 @@ With `-v`, `play` logs each launch step (library scan, DRM check, runner, prefix
 command). When the command runs through the [session daemon](Usage-Session-Daemon), it also
 shows the daemon's own activity (reconnects, heartbeats), prefixed `[daemon]`. The game's own
 stdout/stderr are saved per launch, see [Files & locations](Usage-Files-and-Locations).
+
+### Shader pre-caching
+
+On Linux, before a game starts, `play` processes its Vulkan shaders the way Steam's
+"Processing Vulkan shaders" step does: it replays the game's Steam pipeline cache
+(`steamapps/shadercache/<appid>`) with `fossilize_replay` and points the driver shader caches
+(Mesa, NVIDIA, DXVK) at that folder. Progress is shown as
+`Processing Vulkan shaders: <done> / <total>` on stderr (with `--json`, as
+`{"event":"shaders",…}` lines). A replay runs only when the cache or the GPU driver changed
+since the last one, and nothing happens for a game without a pipeline cache. If
+`fossilize_replay` isn't found (it ships with Steam, or set `AURELIA_FOSSILIZE_REPLAY` to its
+path) or the replay fails, the game launches anyway and compiles shaders while it runs.
+
+Skip it for one launch with `--skip-shaders`, or turn it off with
+[`config shader-precache off`](Usage-Configuration#config-shader-precache). Run it on its own
+with [`shaders`](#shaders).
+
+### Anti-cheat runtimes
+
+On Linux, a Windows game launched through Proton that ships **EasyAntiCheat** or
+**BattlEye** needs Steam's matching Proton anti-cheat runtime. `play` looks for the
+anti-cheat in the game folder and, if the runtime is missing, installs it before the launch,
+like Steam (shown with `-v`). If that fails, or Aurelia is offline, the game launches anyway
+with a warning that its anti-cheat may refuse to start.
+Each Proton launch then points Proton at the installed runtime (`PROTON_EAC_RUNTIME`,
+`PROTON_BATTLEYE_RUNTIME`).
+
+Turn the download off with
+[`config anticheat-auto-install off`](Usage-Configuration#config-anticheat-auto-install) and
+install runtimes yourself with [`proton anticheat`](Usage-Proton-and-Wine-Runtimes#proton-anticheat).
+
+---
+
+## `shaders`
+
+Pre-compile a game's Vulkan shaders now, as [`play`](#shader-pre-caching) does before a launch.
+Linux only. Requires an active session and an installed game in a Steam library.
+
+```text
+aurelia shaders <APP_ID> [-f] [--json]
+```
+
+| Option | Description |
+| --- | --- |
+| `-f, --force` | Replay again even if nothing changed since the last run. |
+
+When there is nothing to do, it prints the reason (for example
+`no Vulkan pipeline cache for this game` or `shaders already processed`). The `--json` result
+is `{ "app_id", "status": "processed"|"skipped", "done", "total", "reason", "cache" }`.
+
+```bash
+aurelia shaders 1245620
+aurelia shaders 1245620 --force
+```
 
 ---
 

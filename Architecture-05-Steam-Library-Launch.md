@@ -5,9 +5,10 @@ This page documents the two `SteamClient` modules that drive library discovery a
 | File | Role |
 |------|------|
 | [`src/steam_client/library.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | Owned/Family-Shared game discovery, PICS app metadata, store info, update detection. |
-| [`src/steam_client/launch.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs) | The launch *entry point* (`play_game`) and the update/verify download driver. |
+| [`src/steam_client/launch.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs) | The launch *entry point* (`play_game`), launch-entry selection, and the update/verify download driver. |
+| [`src/steam_client/anticheat.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/anticheat.rs) | Pre-launch install of missing Proton anti-cheat runtimes (`ensure_anticheat_runtimes`). |
 
-Both are `impl SteamClient` blocks split out of `steam_client.rs` for readability. The struct, shared `use super::*` imports, and free helpers live in the parent module (`src/steam_client.rs`).
+All three are `impl SteamClient` blocks split out of `steam_client.rs` for readability. The struct, shared `use super::*` imports, and free helpers live in the parent module (`src/steam_client.rs`).
 
 > **Why this page matters for the umu-launcher work:** `launch.rs::play_game` is where the *native vs Proton* decision begins, but it then hands off to a pipeline that ultimately builds the `proton run` command elsewhere. The full call path and every Proton/native decision point are traced in [§3](#3-launchrs-the-launch-entry-point) and [§6](#6-launch-relevant-notes-umu-integration).
 
@@ -16,7 +17,7 @@ Both are `impl SteamClient` blocks split out of `steam_client.rs` for readabilit
 ## 1. Purpose & Role
 
 - **`library.rs`** answers *"what can this account play, and is it up to date?"* It talks to Steam's CM service methods (`Player.GetOwnedGames`, `FamilyGroups.*`, `StoreBrowse.GetItems`) and to the PICS product-info system, then caches results to disk.
-- **`launch.rs`** answers *"run this game now."* `play_game` resolves the right launch entry, decides native-Windows vs native-Linux vs Proton, performs Cloud sync-down, spawns the process (directly or through the launch pipeline), records the running game, blocks on exit, and syncs the cloud back up. It also hosts the shared download engine used by both `update_game` and `verify_game`.
+- **`launch.rs`** answers *"run this game now."* `play_game` resolves the right launch entry, decides native-Windows vs native-Linux vs Proton, installs a missing Proton anti-cheat runtime, performs Cloud sync-down, spawns the process (directly or through the launch pipeline), records the running game, blocks on exit, and syncs the cloud back up. It also hosts the shared download engine used by both `update_game` and `verify_game`.
 
 ---
 
@@ -24,48 +25,48 @@ Both are `impl SteamClient` blocks split out of `steam_client.rs` for readabilit
 
 ### 2.1 Owned games (`Player.GetOwnedGames`)
 
-`fetch_owned_games` ([library.rs:8](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) calls the `Player.GetOwnedGames` service method with `include_appinfo` and `include_played_free_games`, maps each result into an `OwnedGame`, and writes `save_library_cache(&owned)` ([library.rs:44](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) so the library is browsable offline. `refresh_owned_games` ([library.rs:109](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) is a thin re-fetch. `load_cached_owned_games` ([library.rs:113](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) reads the cache.
+`fetch_owned_games` ([library.rs:8](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) calls the `Player.GetOwnedGames` service method with `include_appinfo` and `include_played_free_games`, maps each result into an `OwnedGame`, and writes `save_library_cache(&owned)` ([library.rs:44](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) so the library is browsable offline. `load_library_cache` (`src/core/config.rs`) reads the cache back.
 
 ### 2.2 Family Sharing (`FamilyGroups.*`)
 
 `fetch_family_shared_apps` ([library.rs:51](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) is a two-step CM flow:
 
-1. `FamilyGroups.GetFamilyGroupForUser` → resolves the caller's `family_groupid`. If `0`, the account is in no family group and an **empty list** is returned ([library.rs:69-73](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)).
+1. `FamilyGroups.GetFamilyGroupForUser` → resolves the caller's `family_groupid`. If `0`, the account is in no family group and an **empty list** is returned ([library.rs:67-70](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)).
 2. `FamilyGroups.GetSharedLibraryApps` with `include_own(false)` → lists apps shared **by other members** (not the caller's own), capped at `max_apps(10_000)`, producing `SharedApp { app_id, name, owner_steamid }`.
 
-The `owner_steamid` is the first entry of `owner_steamids` ([library.rs:102](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)). This is the account whose license must authorise the launch, and it is exactly why family-shared launches force Steam integration on (see [§3.1](#31-step-1-steam-integration--family-sharing-gate)).
+The `owner_steamid` is the first entry of `owner_steamids` ([library.rs:99](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)). This is the account whose license must authorise the launch, and it is exactly why family-shared launches force Steam integration on (see [§3.1](#31-step-1-steam-integration--family-sharing-gate)).
 
 ### 2.3 App metadata via PICS
 
-All raw appinfo flows through `fetch_pics_buffer` ([library.rs:228](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)), which issues a `CMsgClientPICSProductInfoRequest` job and returns the app's product-info **buffer** (usually *binary* VDF, occasionally text). Consumers parse it with `find_vdf_in_pics` rather than the text-only `parse_appinfo` (a recurring comment warns that binary appinfo silently yields no DLC/depots otherwise):
+All raw appinfo flows through `SteamClient::pics_buffer` (`src/steam_client.rs:2402`, over `pics_app_buffer`), which issues a `CMsgClientPICSProductInfoRequest` job and returns the app's product-info **buffer** (usually *binary* VDF, occasionally text). Consumers parse it with `find_vdf_in_pics` rather than the text-only `parse_appinfo` (a recurring comment warns that binary appinfo silently yields no DLC/depots otherwise):
 
 | Function | Line | Returns |
 |----------|------|---------|
-| `get_extended_app_info` | [library.rs:255](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `ExtendedAppInfo` { name, DLC ids, depots, launch options, active branch } |
+| `get_extended_app_info` | [library.rs:186](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `ExtendedAppInfo` { name, DLC ids, depots, launch options, active branch } |
 | `fetch_ufs_config` | [library.rs:253](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `UfsConfig`: Cloud auto-cloud save rules (`savefiles`) and per-OS `rootoverrides` |
-| `fetch_online_required` | [library.rs:316](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `bool` derived from `common/category` |
-| `fetch_store_apps` | [library.rs:345](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `StoreAppInfo[]` via `StoreBrowse.GetItems` (over CM, not HTTPS) |
-| **`get_product_info`** | [library.rs:393](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | **`Vec<LaunchInfo>`**: the launch entries that drive `play_game` |
+| `fetch_online_required` | [library.rs:269](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `bool` derived from `common/category` |
+| `fetch_store_apps` | [library.rs:302](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `StoreAppInfo[]` via `StoreBrowse.GetItems` (over CM, not HTTPS) |
+| **`get_product_info`** | [library.rs:368](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | **`Vec<LaunchInfo>`**: the launch entries that drive `play_game` |
 
-`get_product_info` is the direct dependency of the launch path: it fetches the PICS buffer and calls `parse_launch_info_from_vdf(appid, &raw_vdf)` ([library.rs:403](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)).
+`get_product_info` is the direct dependency of the launch path: it fetches the PICS buffer and calls `parse_launch_info_from_vdf(appid, &raw_vdf)` ([library.rs:404](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)). If the request fails with a closed CM connection (`is_closed_connection_text`, typical after a long download), it runs `restore_session()` and retries once.
 
 Free helpers in this file:
-- `launch_options_from_section` ([library.rs:430](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)): raw `(executable, arguments)` pairs from the PICS `config/launch` section (the data behind the **`launch-options` command**).
-- `depots_from_section` ([library.rs:412](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)): numeric depot ids/names only.
+- `launch_options_from_section` ([library.rs:481](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)): raw `(executable, arguments)` pairs from the PICS `config/launch` section (the data behind the **`launch-options` command**).
+- `depots_from_section` ([library.rs:461](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)): numeric depot ids/names only.
 
 ### 2.4 Ownership & update detection
 
-Ownership is implied: `OwnedGame` comes from `GetOwnedGames`, while `SharedApp` is everything available *not* owned. The actual depot-key check that proves ownership at download time lives in the download driver (`get_depot_key` skips depots that aren't owned, see [launch.rs:404-414](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)).
+Ownership is implied: `OwnedGame` comes from `GetOwnedGames`, while `SharedApp` is everything available *not* owned. The actual depot-key check that proves ownership at download time lives in the download driver (`get_depot_key` skips depots that aren't owned, see `run_depot_loop`, `src/steam_client.rs:1720`).
 
 Update detection compares local vs remote depot manifests:
-- `check_for_updates` ([library.rs:119](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) iterates installed games, reads `local_manifest_info` ([library.rs:161](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) from `appmanifest_<id>.acf`, short-circuits to *update available* if Steam's `StateUpdateRequired` flag is set (authoritative + offline-safe), otherwise fetches `remote_manifest_ids` and compares.
-- `installed_depots_need_update` ([library.rs:454](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)): a pure helper that flags an update only when an **installed** depot's manifest differs from remote (non-installed platform depots are ignored). Covered by `update_detection_tests` ([library.rs:462](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)).
+- `check_for_updates` ([library.rs:108](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) iterates installed games, reads `local_manifest_info` ([library.rs:150](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) from `appmanifest_<id>.acf`, short-circuits to *update available* if Steam's `StateUpdateRequired` flag is set (authoritative + offline-safe), otherwise fetches `remote_manifest_ids` and compares.
+- `installed_depots_need_update` ([library.rs:505](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)): a pure helper that flags an update only when an **installed** depot's manifest differs from remote (non-installed platform depots are ignored). Covered by `update_detection_tests` (`src/steam_client/library_update_detection_tests.rs`).
 
 ---
 
 ## 3. `launch.rs`: The Launch Entry Point
 
-The public entry point is `play_game` ([launch.rs:8-184](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). It is the orchestrator. It does **not** itself build the Proton command. Signature:
+The public entry point is `play_game` ([launch.rs:286-575](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). It is the orchestrator. It does **not** itself build the Proton command. Signature:
 
 ```rust
 pub async fn play_game(
@@ -75,34 +76,46 @@ pub async fn play_game(
     user_config: Option<&UserAppConfig>,  // per-game env / launch options
     force_windows: bool,                  // --windows: run the .exe path
     force_native_engine: bool,            // --native-engine: Luxtorpeda etc.
+    force_umu: bool,                      // --umu: run Proton through umu-run
+    launch_script_override: Option<PathBuf>,
+    disable_launch_script: bool,
     steam_enabled: bool,                  // --steam: bridged launch
+    prefer_native_target: bool,           // per-game native-build preference
+    launch_option: Option<&str>,          // explicit launch entry id
+    on_target_resolved: Option<&(dyn Fn(Option<&str>) + Send + Sync)>,
+    shaders: ShaderLaunch,                // shader pre-cache options
 ) -> Result<LaunchInfo>
 ```
 
 ### 3.1 Step 1: Steam integration & Family-Sharing gate
 
 ```rust
-let steam_enabled = steam_enabled || !app.is_owned;   // launch.rs:20
+let steam_enabled = steam_enabled || !app.is_owned;   // launch.rs:305
+// launch.rs:308-316: get_product_info + explicit launch_option check (see 3.2)
+#[cfg(target_os = "windows")]
+if steam_enabled { SteamClient::ensure_host_steam_ready(30 s).await; }        // launch.rs:321-324
 #[cfg(target_os = "linux")]
-if steam_enabled { crate::utils::ensure_steam_running(); }   // launch.rs:25-28
+if steam_enabled { ensure_steam_running(); wait_for_steam_logged_on(30 s).await; }  // launch.rs:325-338
 ```
 
-A family-shared game can only be authorised by a **running host Steam client**, so any non-owned app forces `steam_enabled` on regardless of the `--steam` flag. When enabled, the host Steam client is started silently (Linux-only, best-effort) so Steamworks/Family-Sharing can initialise.
+A family-shared game can only be authorised by a **running host Steam client**, so any non-owned app forces `steam_enabled` on regardless of the `--steam` flag. When enabled, the host Steam client is started silently if it isn't running, and the launch waits up to 30 s for it to sign in (Windows: registry `ActiveProcess\ActiveUser`; Linux: `logs/connection_log.txt`) so Steamworks/Family-Sharing can initialise. Both are best-effort: on failure or timeout the game launches anyway with a warning.
 
 ### 3.2 Step 2: Resolve the launch entry
 
 ```rust
-let launch_options = self.get_product_info(app.app_id).await?;   // launch.rs:30
+let launch_options = self.get_product_info(app.app_id).await?;   // launch.rs:308
 ```
 
-This is the bridge into `library.rs::get_product_info` → `parse_launch_info_from_vdf` → `Vec<LaunchInfo>` (the **`launch-options`** data: per-entry executable, arguments, working dir, and a `LaunchTarget` platform tag).
+This is the bridge into `library.rs::get_product_info` → `parse_launch_info_from_vdf` → `Vec<LaunchInfo>` (the **`launch-options`** data: per-entry executable, arguments, working dir, and a `LaunchTarget` platform tag). With an explicit `launch_option` id, `find_launch_option` and `require_launch_option_installed` narrow the list to that one entry and reject it before Steam is started if it doesn't exist or its executable isn't on disk.
 
-The selection logic ([launch.rs:38-76](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) is platform-installation-aware. A game commonly advertises Windows, macOS, and Linux entries, but only one platform's depot is on disk:
+The selection is `select_launch_entry` ([launch.rs:21](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) over `pick_launch_entry` ([launch.rs:233](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). It is platform-installation-aware. A game commonly advertises Windows, macOS, and Linux entries, but only one platform's depot is on disk:
 
-- `exe_exists(o)` ([launch.rs:38-47](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): does this entry's executable actually exist under `install_path` (backslashes normalised)?
-- `prefer_windows_target = force_windows || proton_path.is_some()` ([launch.rs:56](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): whenever we intend to run through Wine/Proton.
-- **If preferring Windows** ([launch.rs:57-68](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): first an *installed* `WindowsProton` entry, else any *installed* entry (a Linux-only game can't honour a `--proton` request against a non-existent `.exe`), else any `WindowsProton` entry, else the first.
-- **Otherwise** ([launch.rs:70-75](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): first installed entry, else the first.
+- `exe_exists(o)`: does this entry's executable exist under `install_path`? The check goes through `on_disk_path` ([launch.rs:113](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)), which resolves the path case-insensitively (`resolve_path_ignore_case`, `\` or `/`), and the chosen entry's `executable`/`workingdir` are rewritten to the on-disk spelling.
+- The *installed platform* comes from `app.platform` (`linux`/`windows`).
+- `prefer_windows_target = force_windows || proton_path.is_some()` ([launch.rs:340](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): whenever we intend to run through Wine/Proton.
+- **`prefer_native_target`** (per-game preference) first takes an installed `NativeLinux` entry, if any.
+- **If preferring Windows**: an *installed* `WindowsProton` entry, else an installed entry of the installed platform, else any *installed* entry (a Linux-only game can't honour a `--proton` request against a non-existent `.exe`), else any `WindowsProton` entry, else the first.
+- **Otherwise**: an installed entry of the installed platform, else any installed entry, else the first.
 
 This guards against the `game_executable_not_found` failure mode.
 
@@ -110,7 +123,7 @@ This guards against the `game_executable_not_found` failure mode.
 
 ```rust
 let native_windows = force_windows
-    || (cfg!(target_os = "windows") && launch_info.target == LaunchTarget::WindowsProton);  // launch.rs:82-83
+    || (cfg!(target_os = "windows") && launch_info.target == LaunchTarget::WindowsProton);  // launch.rs:353-354
 
 let chosen_proton_path = if native_windows {
     None
@@ -119,7 +132,7 @@ let chosen_proton_path = if native_windows {
         LaunchTarget::NativeLinux  => None,
         LaunchTarget::WindowsProton => proton_path.or(Some(launcher_config.proton_version.as_str())),
     }
-};   // launch.rs:85-94
+};   // launch.rs:388-397
 ```
 
 Two outcomes are decided here:
@@ -130,46 +143,50 @@ Two outcomes are decided here:
 | Linux entry (`NativeLinux`) | `false` | `None` | `spawn_game_process` (NativeRunner) |
 | Windows entry on Linux | `false` | `proton_path` ?? `launcher_config.proton_version` | `spawn_game_process` (WineTkgRunner) |
 
-`launcher_config` is loaded at [launch.rs:78](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs). `proton_version` is the global default fallback.
+`launcher_config` is loaded at [launch.rs:349](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs). `proton_version` is the global default fallback. The resolved platform is logged, and `on_target_resolved` (if given) receives the Proton runner name or `None` for a native launch.
 
 > Proton/Wine only exists on Linux. On a Windows host, a Windows game runs natively, so the `.exe` is executed directly rather than routed through the Proton pipeline.
 
+**Anti-cheat runtimes.** For a Proton launch with `anticheat_auto_install` on (the default), `ensure_anticheat_runtimes` (`src/steam_client/anticheat.rs`, called at [launch.rs:399-401](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) scans the install dir with `crate::compat::anticheat::detect` (up to 4 levels deep and 20,000 entries; markers are an `EasyAntiCheat` folder or `start_protected_game.exe` for EAC, a `BattlEye` folder or `beclient_x64.dll` for BattlEye). For each detected anti-cheat whose Proton runtime (Proton EasyAntiCheat Runtime, app 1826330; Proton BattlEye Runtime, app 1161040) is not installed in a Linux Steam library (`installed_runtimes`), it installs it with `install_game(.., DepotPlatform::Linux, ..)` and waits for completion, capped at 10 minutes. Offline or on failure it logs a warning and launches anyway. The runtime path then reaches Proton as `PROTON_EAC_RUNTIME` / `PROTON_BATTLEYE_RUNTIME`, set by `ResolveGameFixupsStage` ([09](Architecture-09-Launch-Pipeline)).
+
 ### 3.4 Step 4: Cloud sync-down (best effort)
 
-If `enable_cloud_sync` and online ([launch.rs:96-131](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): build a `CloudClient`, resolve the remote root, fetch the app's `UfsConfig` (best effort), build a `CloudPathResolver` (Proton save prefix from `game_save_prefix` only for a Proton launch, UFS root overrides for the target OS, Steam ID placeholders), `sync_down`. Divergent saves are left untouched (never clobbered) and the game launches with whatever is on disk. The UFS save rules are kept for the later upload. See [12](Architecture-12-Cloud-Relocate#26-cloud-path--local-path-mapping).
+If `enable_cloud_sync` and online ([launch.rs:403-482](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): build a `CloudClient`, resolve the remote root, fetch the app's `UfsConfig` (best effort), build a `CloudPathResolver` (Proton save prefix from `game_save_prefix` only for a Proton launch, UFS root overrides for the target OS, Steam ID placeholders), `sync_down`. Divergent saves are left untouched (never clobbered) and the game launches with whatever is on disk; saves that couldn't be placed (unmapped root tokens) or failed to download are logged as warnings/errors. The UFS save rules are kept for the later upload. See [12](Architecture-12-Cloud-Relocate#26-cloud-path--local-path-mapping).
 
 ### 3.5 Step 5: Spawn (SECOND decision point / pipeline hand-off)
 
 ```rust
 let mut child = if native_windows {
-    self.spawn_windows_native(app, &launch_info, user_config).await?            // launch.rs:134
+    self.spawn_windows_native(app, &launch_info, user_config).await?            // launch.rs:485
 } else {
     self.spawn_game_process(app, &launch_info, chosen_proton_path,
-        &launcher_config, user_config, force_native_engine, steam_enabled).await?  // launch.rs:136
+        &launcher_config, user_config, force_native_engine, force_umu,
+        launch_script_override, disable_launch_script, steam_enabled, shaders).await?
+        .into()                                                                    // launch.rs:488
 };
 ```
 
-- **`spawn_windows_native`** ([`process.rs:291-343`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs)): direct, no compat layer. Normalises the exe path, builds args (VDF args + user `launch_options`), resolves the working dir (VDF `workingdir` → exe parent → install dir), writes `steam_appid.txt` only if the game doesn't ship one (`ensure_steam_appid_logged`), sets `SteamAppId` + user `env_variables`, then `Command::spawn()`. **This path bypasses the launch pipeline entirely.**
-- **`spawn_game_process`** ([`process.rs:345-380`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs)): the Linux compat path. It is a *thin shim*: it builds a `PipelineContext` (copying in `app`, `launch_info`, `launcher_config`, `user_config`, `proton_path`, `force_native_engine`, `steam_enabled`), attaches a logging session, then runs `LaunchPipeline::with_default_stages()`. **All command/env construction and the actual Proton invocation happen inside the pipeline, not here.** It returns `ctx.child`.
+`child` is a `crate::launch::game_process::GameProcess`: either a normal `std::process::Child` or, on Windows, an elevated process started through UAC.
+
+- **`spawn_windows_native`** ([`process.rs:459-501`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs)): direct, no compat layer. `resolve_exec_plan` normalises the exe path, builds args (VDF args + user `launch_options`) and resolves the working dir (VDF `workingdir` → exe parent → install dir). It then writes `steam_appid.txt` only if the game doesn't ship one (`ensure_steam_appid_logged`), sets `SteamAppId` + user `env_variables`, and calls `Command::spawn()`. If Windows refuses with `ERROR_ELEVATION_REQUIRED` (740), the game needs administrator rights (typical for kernel anti-cheat titles), and `spawn_windows_elevated` ([`process.rs:505`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs)) retries through the UAC prompt (`ShellExecuteExW` with `runas`, `src/launch/game_process.rs`); `SteamAppId` and per-game env vars don't reach an elevated game, so it relies on `steam_appid.txt`. **This path bypasses the launch pipeline entirely.**
+- **`spawn_game_process`** ([`process.rs:538-582`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs)): the Linux compat path. It is a *thin shim*: it builds a `PipelineContext` (copying in `app`, `launch_info`, `launcher_config`, `user_config`, `proton_path`, `force_native_engine`, `force_umu`, the launch-script override/disable, `steam_enabled` and the shader options), attaches a logging session, then runs `LaunchPipeline::with_default_stages()`. **All command/env construction and the actual Proton invocation happen inside the pipeline, not here.** It returns `ctx.child`.
 
 ### 3.6 Step 6: Track, wait, sync-up
 
-A `RunningGame` record is written ([launch.rs:150-158](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) so `aurelia stop <app_id>` can find and kill the process. For the Proton path it also records a per-game `compatdata` wineprefix, resolved in the game's own library from `app.install_path` (and *only* a compatdata prefix: sweeping the shared master prefix on stop would also kill the bridged Steam client, [launch.rs:141-149](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). Then it blocks on `child.wait()`, clears the running record ([launch.rs:160-162](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)), and finally `sync_up`s the cloud (failures logged, never surfaced as a launch error: the game already ran, [launch.rs:164-181](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)).
+A `RunningGame` record is written ([launch.rs:521-529](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) so `aurelia stop <app_id>` can find and kill the process. For the Proton path it also records a per-game `compatdata` wineprefix, resolved in the game's own library from `app.install_path` (and *only* a compatdata prefix: sweeping the shared master prefix on stop would also kill the bridged Steam client, [launch.rs:507-520](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). Then it waits for the child on the blocking pool (`spawn_blocking`, so a long game doesn't stall the daemon's runtime), keeps waiting while processes carrying the app id survive a wrapper that exited (`running::processes_for_app`, re-recording the surviving PID), clears the running record ([launch.rs:548](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)), and finally `sync_up`s the cloud (failures logged, never surfaced as a launch error: the game already ran, [launch.rs:551-572](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)).
 
-### 3.7 `launch_game`, `--steam` bridged launch, and the master runtime
+### 3.7 `--steam` bridged launch and the master runtime
 
-`launch_game` ([launch.rs:186-196](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) is a fire-and-forget variant: it spawns through `spawn_game_process` and returns without waiting (no cloud, no run tracking).
+The **`--steam` bridged launch** is threaded as the `steam_enabled` boolean from `play_game` ([§3.1](#31-step-1-steam-integration--family-sharing-gate)) into `PipelineContext.steam_enabled`. The behavioural difference is realised downstream in `WineTkgRunner::build_env` (`src/infra/runners/wine_tkg.rs`), through `resolve_steam_mode_for` (`HostBridge` / `InWineRuntime` / `Standalone`):
 
-The **`--steam` bridged launch** is threaded as the `steam_enabled` boolean from `play_game` ([§3.1](#31-step-1-steam-integration--family-sharing-gate)) into `PipelineContext.steam_enabled`. The behavioural difference is realised downstream in `WineTkgRunner::build_env` (`src/infra/runners/wine_tkg.rs`):
-
-- **Bridged (`steam_enabled`):** `STEAM_COMPAT_CLIENT_INSTALL_PATH` points at the **real host Steam** (`utils::host_steam_client_path()`), and the steam-client DLL overrides are left empty so Proton's builtin `lsteamclient` bridges to the running client.
+- **Bridged (`steam_enabled`):** `STEAM_COMPAT_CLIENT_INSTALL_PATH` points at the **real host Steam** (`utils::host_steam_client_path()`, `None` unless a Steam client is actually installed), and the steam-client DLL overrides are left empty so Proton's builtin `lsteamclient` bridges to the running client.
 - **Standalone:** `STEAM_COMPAT_CLIENT_INSTALL_PATH` points at a **fake steam trap** (`utils::setup_fake_steam_trap`: dummy `steam`/`steam.sh` scripts that `exit 0`), and the steam DLLs are neutralised (`steamclient=n;…`).
 
 Distinct from the host bridge is the **master Windows Steam runtime**: when enabled, `WineTkgRunner::prepare_prefix` spawns a background Windows `steam.exe` *inside the wineprefix* (`<proton> run …\steam.exe -silent …`) and waits for readiness. It is provisioned by `install_master_steam()` in [`src/launch/mod.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/launch/mod.rs).
 
 ### 3.8 Download driver (`update_game` / `verify_game`)
 
-`update_game` ([launch.rs:198](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) and `verify_game` ([launch.rs:207](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) both call `start_manifest_download(appid, verify_mode, shared_state)` ([launch.rs:216-574](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). It resolves the install root + appmanifest, builds `ManifestSelection`s (remote manifests for update, local `InstalledDepots` for verify), fetches content servers, and downloads each depot from CDN hosts (per-depot key via `get_depot_key`, manifest request code, CDN auth token) on a spawned Tokio task while a 250 ms ticker forwards `DownloadProgress` over an mpsc channel. On success it writes a fresh `appmanifest`. `download_aborted` ([launch.rs:581](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) checks the abort signal (poison-safe). This path is independent of game launching.
+`update_game` ([launch.rs:577](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) and `verify_game` ([launch.rs:586](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) both call `start_manifest_download(appid, verify_mode, shared_state)` ([launch.rs:595-778](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). It resolves the install root + appmanifest, builds `ManifestSelection`s (remote manifests for update, local `InstalledDepots` for verify), fetches content servers, and runs the shared `run_depot_loop` (`src/steam_client.rs:1656`: per-depot key via `get_depot_key`, manifest request code, CDN auth token, same HTTPS preference and download limit as an install) on a spawned Tokio task while `spawn_progress_reporter` forwards `DownloadProgress` every 250 ms over an mpsc channel. On success it writes a fresh `appmanifest`, keeping the name Steam recorded. `download_aborted` (`src/steam_client.rs:1591`) checks the abort signal (poison-safe). This path is independent of game launching.
 
 ---
 
@@ -179,13 +196,15 @@ Distinct from the host bridge is the **master Windows Steam runtime**: when enab
 
 | Type | Location | Notes |
 |------|----------|-------|
-| `LaunchTarget` (enum `NativeLinux` / `WindowsProton`) | `steam_client.rs:143-147` | The platform tag that drives the native-vs-Proton branch. |
-| `LaunchInfo` { app_id, id, description, executable, arguments, workingdir, target } | `steam_client.rs:149-158` | One resolved launch entry. |
-| `RawLaunchOption` { executable, arguments } | `steam_client.rs:160-164` | Raw PICS `config/launch` pair (the `launch-options` command output). |
-| `OwnedGame`, `SharedApp`, `LibraryGame`, `ExtendedAppInfo`, `UfsSaveSpec`, `StoreAppInfo` | `steam_client.rs` | Library/metadata DTOs. |
+| `LaunchTarget` (enum `NativeLinux` / `WindowsProton`) | `steam_client.rs:200-204` | The platform tag that drives the native-vs-Proton branch. |
+| `LaunchInfo` { app_id, id, description, executable, arguments, workingdir, target } | `steam_client.rs:206-215` | One resolved launch entry. |
+| `RawLaunchOption` { executable, arguments } | `steam_client.rs:217-221` | Raw PICS `config/launch` pair (the `launch-options` command output). |
+| `OwnedGame`, `SharedApp`, `LibraryGame`, `ExtendedAppInfo`, `StoreAppInfo` | `steam_client.rs`, `src/core/models.rs` | Library/metadata DTOs. |
+| `GameProcess` (`Child` / Windows `Elevated`) | `src/launch/game_process.rs` | What `play_game` waits on: `id()` and `wait()` over a normal child or a UAC-elevated process. |
+| `AntiCheat` (`EasyAntiCheat` / `BattlEye`) | `src/compat/anticheat.rs` | Runtime app id, name, `PROTON_*_RUNTIME` variable and install markers per anti-cheat. |
 
-`parse_launch_info_from_vdf` (`steam_client.rs:929-1012`) is the platform classifier. Decision order ([`steam_client.rs:952-979`]):
-1. VDF `config/oslist`: `"linux"` → `NativeLinux`, `"windows"`/other non-empty → `WindowsProton`, `"macos"` → skipped.
+`parse_launch_info_from_vdf` (`steam_client.rs:1447-1530`) is the platform classifier. Decision order (`steam_client.rs:1468-1497`):
+1. VDF `config/oslist`: contains `"linux"` → `NativeLinux`, `"windows"` → `WindowsProton`, `"macos"` → skipped, anything else → `WindowsProton`.
 2. Else executable extension: `.exe`/`.bat` → `WindowsProton`, `.sh`/contains `"linux"` → `NativeLinux`.
 3. Else host OS default.
 Entries sorted to prefer key `"0"`.
@@ -194,46 +213,54 @@ Entries sorted to prefer key `"0"`.
 
 | Function | File:line | Role |
 |----------|-----------|------|
-| `play_game` | `launch.rs:8` | Launch orchestrator, native/Proton decision, cloud, wait. |
-| `launch_game` | `launch.rs:186` | Fire-and-forget pipeline launch. |
-| `update_game` / `verify_game` / `start_manifest_download` | `launch.rs:198 / 207 / 216` | Depot download/verify engine. |
+| `play_game` | `launch.rs:286` | Launch orchestrator, native/Proton decision, anti-cheat runtimes, cloud, wait. |
+| `select_launch_entry` / `find_launch_option` / `launch_targets` | `launch.rs:21 / 52 / 156` | Launch-entry selection and the `launch-targets` listing. |
+| `ensure_anticheat_runtimes` | `anticheat.rs:10` | Installs missing Proton EAC/BattlEye runtimes before a Proton launch. |
+| `update_game` / `verify_game` / `start_manifest_download` | `launch.rs:577 / 586 / 595` | Depot download/verify engine. |
 | `fetch_owned_games` / `fetch_family_shared_apps` | `library.rs:8 / 51` | Library discovery. |
-| `get_product_info` | `library.rs:393` | PICS → `Vec<LaunchInfo>` for the launcher. |
+| `get_product_info` | `library.rs:368` | PICS → `Vec<LaunchInfo>` for the launcher. |
 | `get_extended_app_info` / `fetch_store_apps` / `fetch_ufs_config` / `fetch_online_required` | `library.rs:186 / 302 / 253 / 269` | App/store metadata. |
-| `check_for_updates` / `installed_depots_need_update` | `library.rs:119 / 454` | Update detection. |
+| `check_for_updates` / `installed_depots_need_update` | `library.rs:108 / 505` | Update detection. |
 
 ---
 
 ## 5. Cross-Module Interactions
 
 ```
-play_game (steam_client/launch.rs:8)
- ├─ get_product_info (steam_client/library.rs:393)
- │    └─ parse_launch_info_from_vdf (steam_client.rs:929)  → Vec<LaunchInfo>
- ├─ [native_windows] spawn_windows_native (steam_client/process.rs:291)  → Command::spawn  (NO pipeline, NO Proton)
- └─ [else]           spawn_game_process  (steam_client/process.rs:345)
+play_game (steam_client/launch.rs:286)
+ ├─ get_product_info (steam_client/library.rs:368)
+ │    └─ parse_launch_info_from_vdf (steam_client.rs:1447)  → Vec<LaunchInfo>
+ ├─ [Proton] ensure_anticheat_runtimes (steam_client/anticheat.rs:10)  → install_game for a missing runtime
+ ├─ [native_windows] spawn_windows_native (steam_client/process.rs:459)  → Command::spawn  (NO pipeline, NO Proton)
+ │                    └─ on ERROR_ELEVATION_REQUIRED: spawn_windows_elevated (process.rs:505) → UAC runas
+ └─ [else]           spawn_game_process  (steam_client/process.rs:538)
         └─ LaunchPipeline::with_default_stages().run()   (src/launch/pipeline.rs)
-             1. ResolveGameStage        (src/launch/stages/resolve_game.rs)
-             2. ResolveProfileStage     (src/launch/stages/resolve_profile.rs)
-             3. ResolveComponentsStage  (src/launch/stages/resolve_components.rs)  ← picks Runner
-             4. ResolveDllProvidersStage(src/launch/stages/resolve_dll_providers.rs)
-             5. PreparePrefixStage      (src/launch/stages/prepare_prefix.rs)      → runner.prepare_prefix
-             6. BuildEnvironmentStage   (src/launch/stages/build_environment.rs)   [no-op]
-             7. BuildCommandStage       (src/launch/stages/build_command.rs)       → runner.build_command → CommandSpec
-             8. PreflightStage          (src/launch/stages/preflight.rs)
-             9. SpawnProcessStage       (src/launch/stages/spawn_process.rs)       → runner.launch → Child
-            10. FinalizeStage           (src/launch/stages/finalize.rs)
+             1. ResolveGameStage          (src/launch/stages/resolve_game.rs)
+             2. ResolveProfileStage       (src/launch/stages/resolve_profile.rs)
+             3. ResolveGameFixupsStage    (src/launch/stages/resolve_game_fixups.rs)  ← per-game fixups, anti-cheat runtime env
+             4. ResolveComponentsStage    (src/launch/stages/resolve_components.rs)   ← picks Runner (+ umu)
+             5. ResolveDllProvidersStage  (src/launch/stages/resolve_dll_providers.rs)
+             6. PreparePrefixStage        (src/launch/stages/prepare_prefix.rs)       → runner.prepare_prefix
+             7. BuildEnvironmentStage     (src/launch/stages/build_environment.rs)
+             8. BuildCommandStage         (src/launch/stages/build_command.rs)        → runner.build_command → CommandSpec
+             9. PrecacheShadersStage      (src/launch/stages/precache_shaders.rs)
+            10. PreflightStage            (src/launch/stages/preflight.rs)
+            11. ApplyLaunchScriptStage    (src/launch/stages/apply_launch_script.rs)
+            12. SpawnProcessStage         (src/launch/stages/spawn_process.rs)        → runner.launch → Child
+            13. FinalizeStage             (src/launch/stages/finalize.rs)
 ```
 
 | Module | Path | Relationship to launch.rs |
 |--------|------|---------------------------|
 | Launch pipeline | [`src/launch/pipeline.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/launch/pipeline.rs) | `spawn_game_process` constructs a `PipelineContext` and runs the default stages. Carries `proton_path`, `force_native_engine`, `steam_enabled`. Proton is *invoked here* only indirectly, via `runner.build_command()` (BuildCommandStage) and `runner.launch()` (SpawnProcessStage). |
-| Runner selection | `src/launch/stages/resolve_components.rs:63-85` | **Second native/Proton decision.** Linux + `wants_luxtorpeda` (force `--native-engine` / pinned) → `LuxtorpedaRunner`. Else by `launch_info.target`: `NativeLinux → NativeRunner`, `WindowsProton → WineTkgRunner`. |
+| Runner selection | `src/launch/stages/resolve_components.rs:243-294` | **Second native/Proton decision.** Linux + `wants_luxtorpeda` (force `--native-engine` / pinned) → `LuxtorpedaRunner`. Else, if `wants_umu` (Linux), `umu-run` is resolved and `ctx.use_umu` set, then by `launch_info.target`: `NativeLinux → NativeRunner`, `WindowsProton → WineTkgRunner`. |
 | Wine/Proton runner | `src/infra/runners/wine_tkg.rs` | `build_env` (env: `STEAM_COMPAT_*`, `WINEPREFIX`, `WINEDLLOVERRIDES`, GPU PRIME, host-vs-fake-steam bridge), `build_command` (assembles the full argv), `prepare_prefix` (compatdata + master Steam), `launch` (spawn). |
-| Runner command builder | `src/utils.rs:6-38` (`build_runner_command`) | **The single chokepoint that emits `proton run` vs bare `wine`.** `WineTkgRunner::build_command` calls it, then appends the game exe + args. |
-| Proton manager | [`src/proton.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/proton.rs) | **Download/list/remove runtimes only**: it does *not* build or run any launch command. `compat_tools_dir`, `list_installed`, `install_github_package`, `VALVE_PROTONS`. `launch.rs` references it only indirectly (the chosen `proton_version` name is later resolved by `utils::resolve_runner`). |
-| Steam host helpers | `src/utils.rs` | `ensure_steam_running`, `is_steam_running`, `host_steam_client_path`, `setup_fake_steam_trap`, `steam_wineprefix_for_game`. |
-| Running registry | `src/running.rs` | `record_launch` / `clear` for `aurelia stop`. |
+| Runner command builder | `src/core/utils.rs:123-158` (`build_runner_command`) | **The single chokepoint that emits `proton run` vs bare `wine`.** `WineTkgRunner::build_command` calls it, then appends the game exe + args. |
+| Proton manager | [`src/compat/proton.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/compat/proton.rs) | **Download/list/remove runtimes only**: it does *not* build or run any launch command. `compat_tools_dir`, `list_installed`, `install_github_package`, `VALVE_PROTONS`. `launch.rs` references it only indirectly (the chosen `proton_version` name is later resolved by `utils::resolve_runner`). |
+| Steam host helpers | `src/core/utils.rs` | `ensure_steam_running`, `wait_for_steam_logged_on`, `is_steam_running`, `host_steam_client_path`, `setup_fake_steam_trap`, `steam_wineprefix_for_game`, `game_save_prefix`, `ensure_steam_appid_logged`. |
+| Anti-cheat | `src/compat/anticheat.rs` | `detect`, `installed_runtimes`, `runtime_env`. |
+| Game process | `src/launch/game_process.rs` | `GameProcess`, `needs_elevation`, `elevated::spawn`. |
+| Running registry | `src/compat/running.rs` | `record_launch` / `processes_for_app` / `clear` for `aurelia stop`. |
 | Cloud sync | `src/library/cloud_sync.rs` | `CloudClient`, `CloudPathResolver`, `UfsSaveSpec`, `UfsRootOverride`, `UfsConfig`. |
 
 ---
@@ -244,24 +271,24 @@ play_game (steam_client/launch.rs:8)
 
 ### 6.1 Native-vs-Proton decision points (in order)
 
-1. **`play_game` native gate**: `native_windows` at [launch.rs:82-83](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs) and `chosen_proton_path` at [launch.rs:85-94](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs). If `native_windows` is true the **entire pipeline (and thus umu) is bypassed** via `spawn_windows_native`. umu only matters for the `else` branch. `chosen_proton_path` (`proton_path` ?? global `proton_version`) is the Proton runtime that umu would receive as `PROTONPATH`.
-2. **`play_game` spawn branch** ([launch.rs:133-137](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): `native_windows ? spawn_windows_native : spawn_game_process`. The wineprefix-recording branch at [launch.rs:141-149](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs) also assumes Proton semantics (per-game `compatdata`). umu uses the same compatdata layout, so this should remain valid.
-3. **`ResolveComponentsStage`** (`src/launch/stages/resolve_components.rs:63-85`) is the canonical runner selection: `NativeRunner` / `WineTkgRunner` / `LuxtorpedaRunner`. **umu replaces what `WineTkgRunner` does**, either as a new `UmuRunner` selected here, or by swapping the command/env builders inside `WineTkgRunner`.
-4. **VDF platform classifier** (`steam_client.rs:952-979`): produces the `LaunchTarget` (`NativeLinux`/`WindowsProton`) that decisions 1–3 read. Not a Proton-invocation site, but the upstream source of truth.
+1. **`play_game` native gate**: `native_windows` at [launch.rs:353-354](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs) and `chosen_proton_path` at [launch.rs:388-397](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs). If `native_windows` is true the **entire pipeline (and thus umu) is bypassed** via `spawn_windows_native`. umu only matters for the `else` branch. `chosen_proton_path` (`proton_path` ?? global `proton_version`) is the Proton runtime that umu would receive as `PROTONPATH`.
+2. **`play_game` spawn branch** ([launch.rs:484-503](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): `native_windows ? spawn_windows_native : spawn_game_process`. The wineprefix-recording branch at [launch.rs:507-520](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs) also assumes Proton semantics (per-game `compatdata`). umu uses the same compatdata layout, so this should remain valid.
+3. **`ResolveComponentsStage`** (`src/launch/stages/resolve_components.rs:243-294`) is the canonical runner selection: `NativeRunner` / `WineTkgRunner` / `LuxtorpedaRunner`. umu is wired in here: when `wants_umu`, the stage keeps `WineTkgRunner` but resolves `umu-run` (`crate::compat::umu::ensure_installed`) and sets `ctx.use_umu`/`ctx.umu_run`, so the runner spawns the game through umu (see [17](Architecture-17-umu-Runner)).
+4. **VDF platform classifier** (`steam_client.rs:1468-1497`): produces the `LaunchTarget` (`NativeLinux`/`WindowsProton`) that decisions 1–3 read. Not a Proton-invocation site, but the upstream source of truth.
 
 ### 6.2 Command + environment assembly points (where umu slots in)
 
 | Concern | Location | What umu changes |
 |---------|----------|------------------|
-| **Runner binary → command** | `src/utils.rs:6-38` `build_runner_command` | The one place emitting `<proton> run` (line 22-25) vs bare `wine` (27-29). Replace with `umu-run` construction. |
+| **Runner binary → command** | `src/core/utils.rs:123-158` `build_runner_command` | The one place emitting `<proton> run` (lines 139-143) vs bare `wine` (144-146). Replace with `umu-run` construction. |
 | **Full argv assembly** | `WineTkgRunner::build_command` (`src/infra/runners/wine_tkg.rs`) | Calls `build_runner_command`, appends game exe + VDF args + user launch options → `CommandSpec`. umu wants `umu-run <exe> <args>`. |
 | **Environment** | `WineTkgRunner::build_env` (`src/infra/runners/wine_tkg.rs`) | Sets `STEAM_COMPAT_APP_ID`, `STEAM_COMPAT_DATA_PATH`, `WINEPREFIX`, `STEAM_COMPAT_CLIENT_INSTALL_PATH` (host bridge vs fake trap), `WINEDLLOVERRIDES`, `WINEDLLPATH`/`WINEPATH`, GPU PRIME, MangoHud, `WINEDEBUG`. umu expects `GAMEID`, `PROTONPATH`, `STORE`, `WINEPREFIX`. Map them here. |
 | **Prefix / compatdata creation** | `WineTkgRunner::prepare_prefix` (`src/infra/runners/wine_tkg.rs`) | Creates `steamapps/compatdata/<appid>` in the game's own library (umu/Proton both require it) and optionally the background Windows Steam runtime. |
 | **Final spawn** | `WineTkgRunner::launch` (`src/infra/runners/wine_tkg.rs`) + `SpawnProcessStage` | Spawns the `CommandSpec`. Unchanged conceptually for umu. |
-| **Runtime resolution** | `src/utils.rs` `resolve_runner` / `src/proton.rs` `compat_tools_dir`/`list_installed` | How the Proton runtime named by `chosen_proton_path` is located on disk (Steam common, `compatibilitytools.d`, Lutris, fuzzy). umu would consume the resolved path as `PROTONPATH`. |
+| **Runtime resolution** | `src/core/utils.rs` `resolve_runner` / `src/compat/proton.rs` `compat_tools_dir`/`list_installed` | How the Proton runtime named by `chosen_proton_path` is located on disk: `steamapps/common` of the configured library and of every other Steam library (`runner_library_roots`, from the Steam roots and their `libraryfolders.vdf`), every Steam root's `compatibilitytools.d`, Lutris, then a fuzzy name match. umu would consume the resolved path as `PROTONPATH`. |
 
 ### 6.3 Bridged-Steam env interaction (must be preserved under umu)
 
-The `--steam`/Family-Sharing bridge ([§3.7](#37-launch_game---steam-bridged-launch-and-the-master-runtime)) is enforced via `steam_enabled` and realised in `build_env` (host `STEAM_COMPAT_CLIENT_INSTALL_PATH` + empty steam-DLL overrides vs fake trap + neutralised overrides). Since umu reuses `STEAM_COMPAT_CLIENT_INSTALL_PATH`, the bridged-vs-standalone branch should carry over unchanged, but the steam-DLL-override neutralisation and the in-prefix master Steam runtime (`prepare_prefix`) must be re-applied in whatever umu-based runner replaces `WineTkgRunner`.
+The `--steam`/Family-Sharing bridge ([§3.7](#37---steam-bridged-launch-and-the-master-runtime)) is enforced via `steam_enabled` and realised in `build_env` (host `STEAM_COMPAT_CLIENT_INSTALL_PATH` + empty steam-DLL overrides vs fake trap + neutralised overrides). Since umu reuses `STEAM_COMPAT_CLIENT_INSTALL_PATH`, the bridged-vs-standalone branch should carry over unchanged, but the steam-DLL-override neutralisation and the in-prefix master Steam runtime (`prepare_prefix`) must be re-applied in whatever umu-based runner replaces `WineTkgRunner`.
 
-> **Key takeaway:** `launch.rs` decides *whether* Proton is used (`native_windows` / `chosen_proton_path`) but never *how*. The actual Proton command is `build_runner_command` (`utils.rs:6`) wrapped by `WineTkgRunner::build_command`/`build_env`/`launch`. `src/proton.rs` is download-only. umu integration touches `utils::build_runner_command` and the `WineTkgRunner` builders, plus the runner selection in `resolve_components.rs`, not `play_game`'s decision logic.
+> **Key takeaway:** `launch.rs` decides *whether* Proton is used (`native_windows` / `chosen_proton_path`) but never *how*. The actual Proton command is `build_runner_command` (`src/core/utils.rs:123`) wrapped by `WineTkgRunner::build_command`/`build_env`/`launch`. `src/compat/proton.rs` is download-only. umu integration touches `utils::build_runner_command` and the `WineTkgRunner` builders, plus the runner selection in `resolve_components.rs`, not `play_game`'s decision logic.

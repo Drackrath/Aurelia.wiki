@@ -46,7 +46,13 @@ Each entry has an `id` (`"0"` is the default), a `description`, an `executable` 
 `arguments`, an optional `working_dir`, and platform constraints `oslist`
 (`windows`/`linux`/`macos`, empty = any) and `osarch` (`32`/`64`). The `--json` output is
 `{ "app_id", "launch_options": [ { id, description, executable, arguments, working_dir,
-oslist, osarch, type } ] }`.
+oslist, osarch, type, installed } ] }`, where `installed` says whether the entry's executable
+is on disk.
+
+For an installed game, entries whose executable isn't installed (for example the other
+platform's build) are hidden, so the list shows only what `play` can start. Turn that off with
+[`config hide-uninstalled-launch-options off`](Usage-Configuration#config-hide-uninstalled-launch-options).
+Start a specific entry with [`play --launch-option <ID>`](Usage-Launching#play).
 
 ```bash
 aurelia launch-options 1245620

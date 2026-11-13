@@ -34,7 +34,7 @@
   | `-l` | `--lang` (alias `--language`) | `info`, `achievements`, the store commands, `wishlist` |
   | `-n` | `--count` | listing commands (`search`, `deals`, `news`, `reviews`, `chat history`, …) |
   | `-r` | `--restart-steam` | `install`, `move`, `relink`, `import`, `enable`, `disable` |
-  | `-f` | `--force` | `update`, `stop`, `image`, `scripts new` |
+  | `-f` | `--force` | `update`, `stop`, `image`, `scripts new`, `shaders` |
   | `-R` | `--no-recurse` | the `workshop` install/subscribe commands |
   | `-N` | `--no-update` / `--no-pin` | `play` / `downgrade` |
 

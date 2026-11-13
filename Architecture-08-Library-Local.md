@@ -1,17 +1,18 @@
 # 08. Library, Local Install Scanning & CM Server List
 
-This page documents the three modules that build Aurelia's view of a user's Steam
+This page documents the modules that build Aurelia's view of a user's Steam
 games and the connection endpoints used to reach Steam, plus the local collections
-store:
+store and the depot browser:
 
 | Module | File | Responsibility |
 | --- | --- | --- |
-| Library abstraction | `src/library.rs` | Merge the *owned* (account-licensed) library with what is *installed on disk*, produce the data behind `aurelia list`, and filter Steam tooling. |
-| Local install scanner | `src/local_library.rs` | Discover owned games from the **Steam client's own on-disk caches** when Aurelia has no network session. |
-| CM server list | `src/cm_list.rs` | Resolve the list of Steam **Connection Manager** (CM) endpoints to dial for the binary Steam protocol. |
+| Library abstraction | `src/library/mod.rs` | Merge the *owned* (account-licensed) library with what is *installed on disk*, produce the data behind `aurelia list`, and filter Steam tooling. |
+| Local owned-library fallback | `src/library/local_library.rs` | Discover owned games from the **Steam client's own on-disk caches** when Aurelia has no network session. |
+| CM server list | `src/web/cm_list.rs` | Resolve the list of Steam **Connection Manager** (CM) endpoints to dial for the binary Steam protocol. |
 | Library collections | `src/library/collections.rs` | Local working copy of Steam library collections and its pull/push sync (see [§7](#7-librarycollectionsrs-local-collections-store)). |
+| Depot browser | `src/library/depot_browser.rs` | List an app's depots and a manifest's files, download a single file (see [§8](#8-librarydepot_browserrs-depot-browser)). |
 
-> Note on naming: `library.rs` contains *both* the higher-level merge/filter logic
+> Note on naming: `library/mod.rs` contains *both* the higher-level merge/filter logic
 > **and** the on-disk appmanifest/`libraryfolders.vdf` scanner. `local_library.rs`,
 > despite the name, is the *owned-library-from-local-Steam-caches* fallback, not the
 > installed-game scanner. See [§3](#3-local_libraryrs-owned-library-from-local-steam-caches).
@@ -24,26 +25,26 @@ There are two distinct "sources of truth" for a Steam library, and Aurelia recon
 
 1. **Owned library (account licenses).** The full set of games a Steam account is
    licensed to play. Normally fetched over the network (`fetch_owned_games`, requires
-   `aurelia login`). When there is no session, it is reconstructed from the local Steam
-   client caches by `local_library.rs`.
+   `aurelia login`). When there is no session, the cached list from the last fetch is
+   used, and if there is none it is reconstructed from the local Steam client caches by
+   `local_library.rs` (`load_library`, `src/commands/common.rs:178`).
 2. **Installed games (bytes on disk).** What is actually downloaded into a Steam
    library folder, discovered by scanning `appmanifest_*.acf` files. This lives in
-   `library.rs` (`scan_*` functions).
+   `library/mod.rs` (`scan_*` functions).
 
-`library.rs::build_game_library` is the join point: it takes an owned list plus an
-installed map and emits a single `GameLibrary` of `LibraryGame` rows that drive
-`aurelia list`. Tooling (Proton, runtimes, redistributables) is filtered out of both
-sides.
+`build_game_library` is the join point: it takes an owned list plus an installed map and
+emits a single `GameLibrary` of `LibraryGame` rows that drive `aurelia list`. Tooling
+(Proton, runtimes, redistributables) is filtered out of both sides.
 
 ```
 network/cache owned games ─┐
                            ├─► build_game_library ─► GameLibrary { Vec<LibraryGame> }
-on-disk appmanifest scan ──┘            (src/library.rs:421)
+on-disk appmanifest scan ──┘        (src/library/mod.rs:765)
 ```
 
 ---
 
-## 2. `library.rs`: Library Abstraction, Merge, Filter & On-Disk Scanner
+## 2. `library/mod.rs`: Library Abstraction, Merge, Filter & On-Disk Scanner
 
 ### 2.1 Tooling filter (online/identity heuristics)
 
@@ -52,120 +53,126 @@ launchable titles. They are hidden two ways:
 
 | Mechanism | Definition | Used by |
 | --- | --- | --- |
-| App-id deny-list | `IGNORED_STEAM_APP_IDS`: `src/library.rs:13` (e.g. `228980` redistributables, `1493710` Proton Experimental, Steam Linux Runtime ids) | `is_ignored_steam_app` |
-| Name-prefix deny-list | `IGNORED_STEAM_APP_NAME_PREFIXES`: `src/library.rs:26` (`"Steam Linux Runtime"`, `"Proton"`, `"Steamworks Common Redistributables"`) | `is_ignored_steam_app` |
+| App-id deny-list | `IGNORED_STEAM_APP_IDS`: `src/library/mod.rs:20` (e.g. `228980` redistributables, `1493710` Proton Experimental, the Steam Linux Runtime ids, and `1826330`/`1161040`, the Proton EasyAntiCheat and BattlEye runtimes) | `is_ignored_steam_app` |
+| Name-prefix deny-list | `IGNORED_STEAM_APP_NAME_PREFIXES`: `src/library/mod.rs:35` (`"Steam Linux Runtime"`, `"Proton"`, `"Steamworks Common Redistributables"`) | `is_ignored_steam_app` |
 
-`is_ignored_steam_app(app_id, name)` (`src/library.rs:34`) returns `true` if either the
-id is in the deny-list or the (left-trimmed) name starts with a deny prefix. It mirrors
-Heroic's `ignoredSteamAppIds`/`ignoredSteamAppNamePrefixes`. Tests at
-`src/library.rs:544-587` confirm "The Protonist" (a real game) is **not** filtered.
+`is_ignored_steam_app(app_id, name)` (`src/library/mod.rs:43`) returns `true` if either
+the id is in the deny-list or the (left-trimmed) name starts with a deny prefix. It
+mirrors Heroic's `ignoredSteamAppIds`/`ignoredSteamAppNamePrefixes`. Tests in
+`src/library/library_tests.rs` confirm "The Protonist" (a real game) is **not** filtered.
 
 ### 2.2 Building the merged library: `build_game_library`
 
 `build_game_library(owned, installed_info, steam_id)` → `GameLibrary`
-(`src/library.rs:421`).
+(`src/library/mod.rs:765`).
 
 Two passes:
 
-1. **Owned pass** (`src/library.rs:432`): for each `OwnedGame` (skipping tooling), look
-   up its `InstalledAppInfo` in the installed map. `is_installed` = whether an install
-   path was found. `install_path`, `active_branch` come from the manifest if installed.
-   These rows are marked `is_owned = true`.
-2. **Installed-only pass** (`src/library.rs:462`): any app id present on disk but absent
-   from the owned set is *not licensed to this account*. Marked `is_owned = false`. If
-   its manifest `LastOwner` differs from the logged-in `steam_id`, it is flagged
-   `is_family_shared = true` (`src/library.rs:475`). When the owner cannot be determined
-   (not logged in, or no `LastOwner`), Family Sharing is **not** guessed, which avoids false
-   positives.
+1. **Owned pass**: for each `OwnedGame` (skipping tooling), look up its
+   `InstalledAppInfo` in the installed map. `is_installed` = whether an install path was
+   found. `install_path`, `active_branch` and `from_windows_steam` come from the manifest
+   if installed. These rows are marked `is_owned = true`.
+2. **Installed-only pass**: any app id present on disk but absent from the owned set is
+   *not licensed to this account*. Marked `is_owned = false`. If its manifest
+   `LastOwner` differs from the logged-in `steam_id`, it is flagged
+   `is_family_shared = true`. When the owner cannot be determined (not logged in, or no
+   `LastOwner`), Family Sharing is **not** guessed, which avoids false positives.
 
-`owned_app_ids: HashSet` (`src/library.rs:429`) lets the second pass skip already-emitted
-ids in O(1). Result is sorted by name (`src/library.rs:494`).
+An `owned_app_ids: HashSet` lets the second pass skip already-emitted ids in O(1). The
+result is sorted by name.
 
 `online_required` and `platform` are left `None` here. `online_required` is populated
-later on demand (see [§2.4](#24-online-required-heuristic)).
+later on demand (see [§2.3](#23-online-required-heuristic)).
 
-### 2.3 `merge_games` (legacy/simple merge)
-
-`merge_games(owned: Vec<OwnedGame>, installed: Vec<LocalGame>)` → `Vec<GameModel>`
-(`src/library.rs:498`). A lighter merge into `GameModel` keyed by app id: owned games seed
-the map, and locals fill in `install_dir`/`proton_version` (and the name when the owned name
-is blank). Used where the richer `LibraryGame` (ownership/family/branch flags) is not
-needed.
-
-### 2.4 Online-required heuristic
+### 2.3 Online-required heuristic
 
 `build_game_library` does not compute it. `online_required` is filled by
-`aurelia list --online` (`src/main.rs:1599`), which calls
-`client.fetch_online_required(app_id)` → `steam_client::category_online_required`
-(`src/steam_client.rs:734`): a game is "online required" when it has online
-multiplayer/MMO/online-co-op categories **and** no single-player category. Requires an
-authenticated, online session. Otherwise the column is left unknown (`src/main.rs:1608`).
+`aurelia list --online` (`cmd_list`, `src/commands/library.rs:185-206`), which calls
+`client.fetch_online_required(app_id)` (`src/steam_client/library.rs:269`) →
+`steam_client::category_online_required` (`src/steam_client.rs:1216`): a game is
+"online required" when it has online multiplayer/MMO/online-co-op categories **and** no
+single-player category. Requires an authenticated, online session. Otherwise the column
+is left unknown.
 
-### 2.5 On-disk install scanner (also in `library.rs`)
+### 2.4 On-disk install scanner (also in `library/mod.rs`)
 
 This is the *installed games* side. Entry points:
 
 | Function | File:line | Returns |
 | --- | --- | --- |
-| `scan_installed_app_info` | `src/library.rs:87` | `HashMap<u32, InstalledAppInfo>` (richest) |
-| `scan_installed_app_paths` | `src/library.rs:119` | `HashMap<u32, String>` (path strings) |
-| `scan_installed_app_paths_pathbuf` | `src/library.rs:127` | `HashMap<u32, PathBuf>` |
-| `find_local_games` | `src/library.rs:73` | `Vec<LocalGame>` |
-| `scan_library_info` | `src/library.rs:135` | scan one root + its sibling libraries |
-| `all_library_roots` | `src/library.rs:228` | every discoverable library root |
+| `scan_installed_app_info` | `src/library/mod.rs:75` | `HashMap<u32, InstalledAppInfo>`: one live copy per app |
+| `scan_library_info` | `src/library/mod.rs:179` | the same, for one root + the libraries it registers |
+| `scan_libraries_all` | `src/library/mod.rs:259` | `HashMap<u32, Vec<InstalledAppInfo>>`: every copy, duplicates included |
+| `find_duplicate_installs` | `src/library/mod.rs:133` | `Vec<DuplicateInstall>`: apps installed in more than one library |
+| `all_library_roots` | `src/library/mod.rs:508` | every discoverable library root |
+| `steam_root_candidates` | `src/library/mod.rs:527` | every standard Steam data root that exists |
 
-**Root resolution order** (`scan_installed_app_info`, `src/library.rs:87`):
-1. `LauncherConfig.steam_library_path` if it contains a `steamapps` (or `Steam/steamapps`) dir (`src/library.rs:89`).
-2. `detect_steam_path()` (auto-detect).
-3. `default_steam_root()` (`src/library.rs:258`): platform default
-   (`~/.steam/steam` on Linux, `Program Files (x86)\Steam` on Windows).
+**Steam data roots** (`steam_data_roots`, `src/library/mod.rs:165`): the configured
+`LauncherConfig.steam_library_path` if it contains `steamapps` (or `Steam/steamapps`),
+plus **every** existing `steam_root_candidates()` entry, not just the first: on Linux
+`~/.steam/steam`, `~/.steam/root`, `~/.local/share/Steam`, `~/.steam/debian-installation`,
+the Flatpak (`~/.var/app/com.valvesoftware.Steam/...`) and Snap (`~/snap/steam/common/...`)
+roots, `~/Library/Application Support/Steam`, and `$XDG_DATA_HOME/Steam`; on Windows
+`%PROGRAMFILES(X86)%\Steam`, `%PROGRAMFILES%\Steam` and `C:\Program Files (x86)\Steam`.
+A machine can carry a stale native `~/.steam` next to the Flatpak install that holds the
+real library, so all of them are scanned.
 
-If `windows_steam_discovery_enabled` is set, it additionally scans a Windows-Steam
-install inside a wine prefix at `drive_c/Program Files (x86)/Steam`
-(`src/library.rs:100-114`), but **prefers** the native Linux install on duplicates
-(`installed.entry(app_id).or_insert(info)`).
+**Library-folder enumeration** (`expand_library_roots`, `src/library/mod.rs:187`): starts
+with the roots, then adds:
+- folders listed in both `steamapps/libraryfolders.vdf` and `config/libraryfolders.vdf`
+  of each root (`libraryfolders_vdf_paths`, `parse_library_folders`, `src/library/mod.rs:582`),
+- a probe of all mounted volumes via `discover_drive_libraries` (`src/library/mod.rs:348`).
+  A library is recognised structurally (a directory with a `steamapps/` subdirectory),
+  not by folder name, down to `MAX_PROBE_DEPTH` = 2 levels below each volume root.
 
-**Library-folder enumeration** (`scan_library_info`, `src/library.rs:135`): starts with
-the given root, then adds:
-- folders from `steamapps/libraryfolders.vdf` via `parse_library_folders` (`src/library.rs:292`),
-- a probe of all connected drives via `discover_drive_libraries` (`src/library.rs:191`,
-  Windows-only body that checks `SteamLibrary`, `SteamGames`, etc. on each drive letter
-  for a `steamapps` dir).
+Paths are canonicalised before the sort/dedupe, so `~/.steam/root` and `~/.steam/steam`
+(symlinks into `~/.local/share/Steam`) don't make one library count three times. For
+each library every `appmanifest_*.acf` (`is_app_manifest`, `src/library/mod.rs:574`) is
+parsed. An unreadable library is skipped with a warning.
 
-The list is sorted/deduped, and for each root every `appmanifest_*.acf`
-(`is_app_manifest`, `src/library.rs:284`) is parsed.
+**Duplicate installs.** When one app has manifests in several libraries,
+`scan_libraries` keeps the live copy (`pick_live_copy`): highest `LastUpdated`, then
+highest `buildid`, else the first in sorted order. `find_duplicate_installs` reports the
+others as stale copies.
 
-**`libraryfolders.vdf` parsing** (`parse_library_folders`, `src/library.rs:292`): uses
-`keyvalues-serde` to deserialize into `LibraryFoldersFile` (`src/library.rs:45`). The
-`LibraryFolderRecord` enum (`src/library.rs:51`, `#[serde(untagged)]`) tolerates both the
-**legacy** `"<n>" "<path>"` form and the **detailed** `{ "path": ... }` form. Only
-numeric keys are accepted (`src/library.rs:306`).
+**`libraryfolders.vdf` parsing** (`library_folder_paths`, `src/library/mod.rs:609`): a
+hand-rolled line scanner, because the earlier `#[serde(untagged)]` enum matched neither
+form on real files. It accepts the **legacy** `"<n>" "<path>"` form (numeric key directly
+in the `libraryfolders` block) and the **modern** `"<n>" { "path" "..." }` form (only a
+`path` key whose parent block has a numeric key, so the sibling `apps` block is ignored).
+Values are VDF-unescaped (`unescape_vdf`), so `D:\\SteamLibrary` becomes `D:\SteamLibrary`.
 
-**appmanifest parsing** (`parse_app_manifest_info`, `src/library.rs:324`): a hand-rolled
-line scanner (not full VDF) using `extract_quoted_values` (`src/library.rs:401`). It
-reads `appid`, `installdir`, `name`, `LastOwner`, `StateFlags`, and (inside the
-`userconfig` block) `BetaKey` → `active_branch`. Two correctness rules:
-- **`LastOwner == 0`** is treated as "unknown" and dropped (`src/library.rs:364`).
-- **Installed gate**: only counted installed if `StateFlags & 4` (StateFullyInstalled)
-  is set (`src/library.rs:383`), which prevents a cancelled partial download (StateUpdateRequired
-  only) from reporting as installed.
-- **Install path** = `<manifest dir>/common/<installdir>` (`src/library.rs:386`).
+**appmanifest parsing** (`parse_app_manifest_info`, `src/library/mod.rs:719`): delegates to
+`crate::core::acf::parse_app_manifest` for `appid`, `installdir`, `name`, `LastOwner`,
+`StateFlags`, `LastUpdated`, `buildid` and the `BetaKey` → `active_branch`. Rules:
+- **Installed gate**: only counted installed if the manifest is fully installed
+  (`fully_installed()`, `StateFlags & 4`), which prevents a cancelled partial download
+  (StateUpdateRequired only) from reporting as installed.
+- **Install path** = `<manifest dir>/common/<installdir>`. If that folder is missing,
+  `probe_install_dir_by_appid` (`src/library/mod.rs:701`) looks for a folder under
+  `common/` whose `steam_appid.txt` holds the app id.
 
-### 2.6 Key types in `library.rs`
+If `windows_steam_discovery_enabled` is set, `scan_installed_app_info` also scans the
+Windows-Steam install inside the master wine prefix at
+`drive_c/Program Files (x86)/Steam`, marks those entries `from_windows_steam`, and
+**prefers** the native Linux install on duplicates (`installed.entry(app_id).or_insert(info)`).
+
+### 2.5 Key types in `library/mod.rs`
 
 | Type | File:line | Notes |
 | --- | --- | --- |
-| `InstalledAppInfo` | `src/library.rs:63` | `install_path`, `active_branch`, `name`, `last_owner` (SteamID64 of the install's owner, which differs from the logged-in user for Family-Shared). |
-| `LibraryFoldersFile` / `LibraryFolderRecord` | `src/library.rs:44`, `:50` | serde shapes for `libraryfolders.vdf`. |
+| `InstalledAppInfo` | `src/library/mod.rs:54` | `install_path`, `active_branch`, `name`, `last_owner` (SteamID64 of the install's owner, which differs from the logged-in user for Family-Shared), `from_windows_steam`, `manifest_path`, `last_updated`, `build_id`. |
+| `DuplicateInstall` | `src/library/mod.rs:120` | `app_id`, `name`, the `live` copy and the `stale` ones, newest first. |
 
 ---
 
 ## 3. `local_library.rs`: Owned Library from Local Steam Caches
 
-Purpose (module doc, `src/local_library.rs:1`): when Aurelia has **no session / is
-offline**, reconstruct the full *owned* library by reading the Steam client's local
-caches, with no network and no `aurelia login` required. On Linux the desktop Steam client is
-almost always signed in and keeps the whole library cached on disk.
+Purpose (module doc, `src/library/local_library.rs:1`): when Aurelia has **no session /
+is offline** and no cached library, reconstruct the full *owned* library by reading the
+Steam client's local caches, with no network and no `aurelia login` required. On Linux
+the desktop Steam client is almost always signed in and keeps the whole library cached
+on disk.
 
 ### 3.1 Data sources
 
@@ -178,37 +185,37 @@ almost always signed in and keeps the whole library cached on disk.
 
 ### 3.2 Flow
 
-`discover_local_owned_games()` (`src/local_library.rs:40`) → `discover_from_root`
-(`src/local_library.rs:48`). Never errors, and returns empty on missing/unreadable caches so
-callers use it as best-effort.
+`discover_local_owned_games()` (`src/library/local_library.rs:41`) → `discover_from_root`
+(`:49`). Never errors, and returns empty on missing/unreadable caches so callers use it
+as best-effort.
 
-1. `steam_install_root()` (`src/local_library.rs:32`): `detect_steam_path()` filtered to a
-   dir that actually has an `appcache/` (the *install* root, not an arbitrary library folder).
-2. `read_local_playtime` (`src/local_library.rs:91`) → `locate_localconfig`
-   (`src/local_library.rs:103`): prefer the `MostRecent` user
-   (`most_recent_account_id`, `src/local_library.rs:127`), else any `localconfig.vdf`.
-   The 32-bit account id (`userdata/<id>`) is the SteamID64 minus `STEAMID64_BASE`
-   (`76561197960265728`, `src/local_library.rs:27`, `account_id_from_id64`).
-3. Candidate set = playtime keys ∪ `read_librarycache_appids` (`src/local_library.rs:162`).
-4. `parse_appinfo` (`src/local_library.rs:241`) resolves names/types. Keep only
-   `type == "game"` (`src/local_library.rs:72`). Emits `OwnedGame` with playtime
-   (defaulting to `0`).
+1. `steam_install_root()` (`:33`): `detect_steam_path()` filtered to a dir that actually
+   has an `appcache/` (the *install* root, not an arbitrary library folder).
+   `detect_steam_path` picks the Steam root signed in most recently (see
+   [02](Architecture-02-Config-and-Models)).
+2. `read_local_playtime` (`:98`) → `locate_localconfig` (`:110`): prefer the `MostRecent`
+   user (`most_recent_account_id`, `:136`), else any `localconfig.vdf`. The 32-bit
+   account id (`userdata/<id>`) is the SteamID64 minus `STEAMID64_BASE`
+   (`76561197960265728`, `:28`, `account_id_from_id64`).
+3. Candidate set = playtime keys ∪ `read_librarycache_appids` (`:171`).
+4. `parse_appinfo` (`:250`) resolves names/types. Keep only `type == "game"`. Emits
+   `OwnedGame` with playtime (defaulting to `0`), sorted case-insensitively by name.
 
 ### 3.3 Parsers
 
-- **Text VDF**: `parse_localconfig_apps` (`src/local_library.rs:182`) walks brace depth,
-  treating any direct child key of an `apps` object as an app id and capturing `Playtime`.
-  Tokenized by `quoted_tokens` (`src/local_library.rs:438`).
-- **Binary `appinfo.vdf`**: `parse_appinfo` (`src/local_library.rs:241`) supports container
-  versions `0x27`/`0x28`/`0x29`. `0x28` adds a per-record VDF sha1. `0x29` interns keys in a
-  trailing **string table** (`parse_string_table`, `src/local_library.rs:305`). Each app
-  record is length-prefixed. `walk_object` (`src/local_library.rs:333`) recursively reads the
-  binary KV tree and pulls `name`/`type` only when directly inside a `common` object.
-  Robust: malformed records are skipped, unknown header → empty map. Round-trip test at
-  `src/local_library.rs:505`.
+- **Text VDF**: `parse_localconfig_apps` (`:191`) walks brace depth, treating any direct
+  child key of an `apps` object as an app id and capturing `Playtime`. Lines are
+  tokenized by the shared `extract_quoted_values` (`crate::core::utils`).
+- **Binary `appinfo.vdf`**: `parse_appinfo` (`:250`) supports container versions
+  `0x27`/`0x28`/`0x29`. `0x28` adds a per-record VDF sha1. `0x29` interns keys in a
+  trailing **string table** (`parse_string_table`, `:314`). Each app record is
+  length-prefixed. `walk_object` (`:342`) recursively reads the binary KV tree and pulls
+  `name`/`type` only when directly inside a `common` object (`parse_app_common`, `:325`).
+  Robust: malformed records are skipped, unknown header → empty map. Tests live in
+  `src/library/local_library_tests.rs`.
 
 > `local_library.rs` does **not** know install paths. It only reconstructs the *owned*
-> set. Install paths come from `library.rs`'s appmanifest scan.
+> set. Install paths come from the appmanifest scan in `library/mod.rs`.
 
 ---
 
@@ -220,43 +227,44 @@ the TCP servers that speak Steam's binary protocol, which the Steam client
 
 | Item | File:line | Notes |
 | --- | --- | --- |
-| `get_cm_endpoints()` | `src/cm_list.rs:24` | Public entry. Tries the dynamic list and falls back to hard-coded on failure/empty. |
-| `fetch_dynamic_cm_list()` | `src/cm_list.rs:31` | GETs `ISteamDirectory/GetCMListForConnect/v1/?cellid=0&maxcount=20`, parses the `response.serverlist` of `"ip:port"` strings into `SocketAddr`. |
-| `fallback_cm_endpoints()` | `src/cm_list.rs:49` | Parses `DEFAULT_CM_ENDPOINTS` (`src/cm_list.rs:5`, five `:27017` IPs). |
-| `CmListResponseEnvelope` / `CmListResponse` | `src/cm_list.rs:13`, `:18` | serde shapes for the Steam Directory JSON. |
+| `get_cm_endpoints()` | `src/web/cm_list.rs:24` | Public entry. Tries the dynamic list and falls back to hard-coded on failure/empty. |
+| `fetch_dynamic_cm_list()` | `src/web/cm_list.rs:31` | GETs `ISteamDirectory/GetCMListForConnect/v1/?cellid=0&maxcount=20`, parses the `response.serverlist` of `"ip:port"` strings into `SocketAddr`. |
+| `fallback_cm_endpoints()` | `src/web/cm_list.rs:49` | Parses `DEFAULT_CM_ENDPOINTS` (`src/web/cm_list.rs:5`, five `:27017` IPs). |
+| `CmListResponseEnvelope` / `CmListResponse` | `src/web/cm_list.rs:14`, `:19` | serde shapes for the Steam Directory JSON. |
 
-Consumer: `src/steam_client/client.rs:193` calls `get_cm_endpoints().await` to obtain the
+Consumer: `src/steam_client/client.rs:315` calls `get_cm_endpoints().await` to obtain the
 TCP server pool before connecting.
 
 ---
 
 ## 5. Key Types & Cross-Module Interactions
 
-### 5.1 Shared models (`src/models.rs`)
+### 5.1 Shared models (`src/core/models.rs`)
 
 | Type | File:line | Role |
 | --- | --- | --- |
-| `OwnedGame` | `src/models.rs:142` | account-licensed game (network or local-cache derived). |
-| `LocalGame` | `src/models.rs:161` | one installed game (`install_dir: PathBuf`, `active_branch`). |
-| `GameModel` | `src/models.rs:175` | simple merged model from `merge_games`. |
-| `LibraryGame` | `src/models.rs:191` | rich `list` row: `is_installed`, `install_path`, `is_owned`, `is_family_shared`, `active_branch`, `online_required`, `platform`. |
-| `GameLibrary` | `src/models.rs:231` | `{ games: Vec<LibraryGame> }`. |
+| `OwnedGame` | `src/core/models.rs:150` | account-licensed game (network or local-cache derived). |
+| `LibraryGame` | `src/core/models.rs:165` | rich `list` row: `is_installed`, `install_path`, `is_owned`, `is_family_shared`, `active_branch`, `online_required`, `platform`, `from_windows_steam`. |
+| `GameLibrary` | `src/core/models.rs:213` | `{ games: Vec<LibraryGame> }`. |
 
 ### 5.2 Call graph
 
 ```
-aurelia list  (src/main.rs:1160-1163, load_library)
-   owned  = fetch_owned_games (network)  OR  local_library::discover_local_owned_games (offline fallback)
+aurelia list  (src/commands/library.rs, load_library in src/commands/common.rs:178)
+   owned  = fetch_owned_games (network)  OR  load_library_cache  OR  local_library::discover_local_owned_games
    inst   = library::scan_installed_app_info
    library::build_game_library(owned, inst, steam_id) ─► GameLibrary
-   [--online] steam_client::category_online_required fills online_required (src/main.rs:1599)
-   merge_family_shared (src/main.rs:1169)
+   merge_family_shared (src/commands/common.rs:208)
+   [--online] fetch_online_required → category_online_required fills online_required
 
 steam_client / manage / manifests
-   library::all_library_roots          (src/steam_client.rs:750, manage.rs:156, manifests.rs:12)
+   library::all_library_roots          (src/steam_client.rs:1232, manage.rs:173, manifests.rs:12)
+
+core::utils (prefix + Proton runner lookup)
+   library::steam_root_candidates, library::library_folder_paths  (game_library_root_in)
 
 steam_client::client
-   cm_list::get_cm_endpoints           (src/steam_client/client.rs:193)
+   cm_list::get_cm_endpoints           (src/steam_client/client.rs:315)
 ```
 
 ---
@@ -269,19 +277,19 @@ Both are already resolvable in this codebase:
 
 ### 6.1 Install directory
 
-Resolved by the appmanifest scan in `library.rs`:
+Resolved by the appmanifest scan in `library/mod.rs`:
 
 - Source of truth: `parse_app_manifest_info` builds
-  `install_path = <manifest dir>/common/<installdir>` (`src/library.rs:386`), surfaced as
-  `InstalledAppInfo.install_path` (`src/library.rs:64`) and copied onto
-  `LibraryGame.install_path` (`src/library.rs:438`, `:482`).
-- For a given app id, use `scan_installed_app_paths_pathbuf` (`src/library.rs:127`) or read
+  `install_path = <manifest dir>/common/<installdir>` (`src/library/mod.rs:719`), surfaced as
+  `InstalledAppInfo.install_path` (`src/library/mod.rs:55`) and copied onto
+  `LibraryGame.install_path` by `build_game_library`.
+- For a given app id, look it up in `scan_installed_app_info` or read
   `LibraryGame.install_path` directly. The launch pipeline already does this:
-  `PipelineContext.resolved_install_dir` (`src/launch/pipeline.rs:88`) is set from
-  `app.install_path` in `preflight` (`src/launch/stages/preflight.rs:66`), and
+  `PipelineContext.resolved_install_dir` (`src/launch/pipeline.rs:106`) is set from
+  `app.install_path` in `preflight` (`src/launch/stages/preflight.rs:95`, `:114`), and
   `resolve_components`/`resolve_dll_providers` join the exe onto it
-  (`src/launch/stages/resolve_components.rs:25-32`,
-  `src/launch/stages/resolve_dll_providers.rs:31`). A missing install path is a
+  (`src/launch/stages/resolve_components.rs:40-55`,
+  `src/launch/stages/resolve_dll_providers.rs:41`). A missing install path is a
   `LaunchErrorKind::GameData` ("Install path missing").
 - Note the install path can live on **any** library root, not just the main Steam dir
   (multiple `steamapps` roots via `libraryfolders.vdf` + drive probing). Always derive it
@@ -289,38 +297,40 @@ Resolved by the appmanifest scan in `library.rs`:
 
 ### 6.2 Prefix location (compatdata)
 
-Prefix resolution is **not** in these three modules. It is `utils::steam_wineprefix_for_game`
-(`src/utils.rs:1225`):
+Prefix resolution is **not** in these modules. It is `utils::steam_wineprefix_for_game` /
+`wineprefix_for_game` (`src/core/utils.rs:2054`, `:2063`):
 
 - **Per-game prefix** (`SteamPrefixMode::PerGame` / `use_shared_compat_data`):
   `<game library>/steamapps/compatdata/<app_id>/pfx` via `proton_compat_prefix` →
   `game_compat_data_dir` (`src/core/utils.rs:2093`, `:2102`). The library is the one
   holding the game's appmanifest (`game_library_root`: the install path's library first,
   then a search of the configured library, Steam roots and `libraryfolders.vdf` paths,
-  else `steam_library_path`). This is the standard Steam/Proton layout and the natural
+  else `steam_library_path`; `game_library_root`, `src/core/utils.rs:2125`). If the
+  game's library is not the configured one and an older prefix still sits in the
+  configured library's `compatdata`, a warning says to move it there to keep saves. This is the standard Steam/Proton layout and the natural
   `WINEPREFIX` for umu (umu typically manages `compatdata/<id>/pfx`).
-- **Shared/master prefix**: `resolve_master_wineprefix()` (`src/utils.rs:1251`), backed by
-  `get_master_steam_config().wine_prefix` (`src/utils.rs:869`).
+- **Shared/master prefix**: `resolve_master_wineprefix()` (`src/core/utils.rs:1742`), backed by
+  `get_master_steam_config().wine_prefix` (`src/core/utils.rs:1685`).
 
 The prefix path is selected per app from `UserConfigStore` (steam-runtime policy + prefix
-mode). The launch pipeline calls it in `prepare_prefix`
-(`src/launch/stages/prepare_prefix.rs:36`).
+mode). The launch pipeline calls `wineprefix_for_game` in `prepare_prefix`
+(`src/launch/stages/prepare_prefix.rs:29`).
 
 ### 6.3 Branch / owner signals umu should respect
 
 - `active_branch` (`InstalledAppInfo.active_branch`, from manifest `BetaKey`), if a launch
   must match the installed beta branch.
-- `last_owner` / `is_family_shared` (`src/library.rs:70`, `:475`): a Family-Shared install
+- `last_owner` / `is_family_shared` (`src/library/mod.rs:60`, `build_game_library`): a Family-Shared install
   is owned by a *different* SteamID64, which is relevant if umu/Proton needs the licensing account.
 
 ### 6.4 Suggested umu wiring (summary)
 
 | umu input | Where to get it |
 | --- | --- |
-| `STORE=steam`, game files / exe cwd | `LibraryGame.install_path` ← `scan_installed_app_info` (`src/library.rs:87`) |
-| `WINEPREFIX` | `utils::steam_wineprefix_for_game` (`src/utils.rs:1225`): `compatdata/<app_id>/pfx` in the game's own library in per-game mode |
+| `STORE=steam`, game files / exe cwd | `LibraryGame.install_path` ← `scan_installed_app_info` (`src/library/mod.rs:75`) |
+| `WINEPREFIX` | `utils::steam_wineprefix_for_game` (`src/core/utils.rs:2054`): `compatdata/<app_id>/pfx` in the game's own library in per-game mode |
 | `GAMEID` / app id | `LibraryGame.app_id` |
-| native vs Proton decision | `LibraryGame.platform` (`src/models.rs:221`) |
+| native vs Proton decision | `LibraryGame.platform` (`src/core/models.rs:201`) |
 
 ---
 
@@ -358,3 +368,34 @@ tombstones are dropped. `sync` is `pull` then `push(client, false)`, since the p
 set the baseline. `collections push --force` (`src/cli.rs`) passes `force` through
 `cmd_collections_push`, which also checks the guard before asking for confirmation.
 
+
+---
+
+## 8. `library/depot_browser.rs`: Depot Browser
+
+Library-level helpers, reached through `SteamClient::fetch_depots`,
+`fetch_manifest_files` and `download_single_file` (`src/steam_client/content.rs`). No CLI
+command calls them at present.
+
+| Function | Line | Role |
+| --- | --- | --- |
+| `fetch_depots` | `:56` | An app's depots from PICS appinfo (`DepotInfo`) |
+| `fetch_manifest_files` | `:88` | Every file in one manifest (`ManifestFileEntry`: name, size, SHA-1 over the chunk hashes, chunk count), sorted by name |
+| `download_single_file` | `:133` | Download one file of a manifest into `output_dir` |
+
+`manifest_ref` is resolved by `resolve_manifest_id` (`:202`). Both manifest-reading paths
+fetch the depot key and the manifest request code (`request_code`, `:195`) that newer
+manifests need.
+
+**CDN servers.** The `CDNClient` comes from `SteamClient::browser_cdn_client`
+(`src/steam_client/content.rs:71`), which builds it the same way as an install: content
+servers from `get_content_servers` (HTTPS hosts preferred), the first `HOST_POOL_SIZE` of
+them, one CDN auth token per host via `cdn_servers`. Before this, the browser used
+`CDNClient::new` without any servers.
+
+**Output confinement.** `download_single_file` never writes outside `output_dir`: the
+manifest path must pass `safe_relative_path` (no `..`, root or drive prefix, no NUL;
+`src/core/utils.rs:85`), `output_dir` is created and canonicalised, the joined target must
+still resolve inside it (`resolves_within`, `:102`, which checks the nearest existing
+ancestor so a symlinked subdirectory can't escape), and an existing symlink at the target
+is removed before the download instead of being written through.

@@ -21,14 +21,22 @@ aurelia login -r          # --reconnect: rebuild the daemon's shared session
 | `-c, --code` (alias `--pin`) | Enter the Steam Guard code **interactively** when prompted, instead of approving in the Steam Mobile app. Conflicts with `-g`. |
 | `-q, --qr` | Log in by **scanning a QR code** with the Steam Mobile app (no username/password needed). Conflicts with the credential options. |
 | `-t, --timeout <SECS>` | With `--qr`: give up after this many seconds without approval (default 600, at least 1). |
-| `-o, --openid` | Verify your identity **in the browser on the official Steam sign-in page** (OpenID). Identity-only, see below. Conflicts with the credential options. |
-| `-w, --web-token [JSON]` | Store a **browser web token** enabling the web-surface commands (inventory, wallet, market listings) without a client login. Pass the `clientjstoken` JSON as the value, or omit it to be prompted. See [Web-only access](#web-only-access---web-token). Conflicts with the other login options. |
+| `-o, --openid` | Verify your identity **in the browser on the official Steam sign-in page** (OpenID). Identity-only, see below. Conflicts with the credential options. Experimental, see below. |
+| `-w, --web-token [JSON]` | Store a **browser web token** enabling the web-surface commands (inventory, wallet, market listings) without a client login. Pass the `clientjstoken` JSON as the value, or omit it to be prompted. See [Web-only access](#web-only-access---web-token). Conflicts with the other login options. Experimental, see below. |
 | `-H, --health` | Report current session status **without logging in** (see below). Conflicts with all login options. |
 | `-r, --reconnect` | Rebuild the [daemon's](Usage-Session-Daemon#daemon) shared session from the stored token. Conflicts with all login options. |
 
 If you are already logged in and run `login` without `-u`, Aurelia warns on stderr before
 the username prompt: `Warning: already logged in as <name> — logging in again replaces that
-session.` Logging in again replaces the stored session.
+session.` Logging in again replaces the stored session. If you leave the username prompt empty
+(or stdin is closed), `login` stops with `no Steam username given` before asking for a
+password.
+
+> **Experimental options.** `--openid` and `--web-token` are off by default and hidden from
+> `login --help`. Turn them on with
+> [`aurelia config experimental true`](Usage-Configuration#config-experimental), or for a
+> single run with `AURELIA_EXPERIMENTAL=1`. Until then they fail with an error that says how to
+> enable them.
 
 There are three ways to authenticate (plus a browser-based identity check):
 
@@ -257,7 +265,19 @@ Since v0.1.37, it is encrypted automatically, with no password and no prompt:
 
 ## `logout`
 
-Clear the stored session.
+Clear the stored session. Before deleting it, Aurelia asks Steam to **revoke** the stored
+refresh token, so a copy of the old `session.json` can't log in again. `logout` always
+succeeds and deletes the local session, even when Steam can't be reached (it waits at most
+20 seconds) or the session file can't be read. In that case it prints `Logged out.` and a
+warning that Steam did not revoke the refresh token.
+
+```text
+aurelia logout [--json]
+```
+
+The `--json` output is `{ "logged_out": true, "token": "revoked"|"none"|"not_revoked" }`, plus
+`token_error` with the reason when the token was not revoked (`none` means no token was
+stored).
 
 ```bash
 aurelia logout

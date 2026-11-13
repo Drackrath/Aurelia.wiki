@@ -25,8 +25,10 @@ The three files covered here are:
 ### `src/config.rs`
 Defines the top-level [`LauncherConfig`](#2-config-schema-launcherconfig) and the
 per-game `GameConfig`, resolves the config directory, and provides every
-load/save helper used across the codebase. Two private helpers centralize disk
-I/O: `write_json_pretty` (`config.rs:12`) and `read_json` (`config.rs:28`).
+load/save helper used across the codebase. Three private helpers centralize disk
+I/O: `write_json_pretty` (`config.rs:12`), its owner-only twin `write_json_private`
+(`config.rs:18`, used for `session.json`) and `read_json` (`config.rs:26`). Both writers
+go through `core::atomic` (see [Serialization notes](#serialization-notes)).
 
 It persists five distinct things, each to its own file under the config dir:
 
@@ -61,9 +63,9 @@ launch path.**
 
 ## 2. Config schema (`LauncherConfig`)
 
-Defined at `config.rs:76`. Serialized as pretty JSON to `~/.config/Aurelia/config.json`
+Defined at `config.rs:107`. Serialized as pretty JSON to `~/.config/Aurelia/config.json`
 (see [Config dir resolution](#config-dir-resolution--storage)). `Default` is at
-`config.rs:121`. Backward compatibility is preserved via `#[serde(default)]` on
+`config.rs:220`. Backward compatibility is preserved via `#[serde(default)]` on
 newer fields, so older `config.json` files keep loading (tests at `config.rs:398`).
 
 | Field | Type | Serde default | Default value | Meaning |
@@ -80,12 +82,29 @@ newer fields, so older `config.json` files keep loading (tests at `config.rs:398
 | `game_configs` | `HashMap<u32, GameConfig>` | `{}` | empty | **Per-game overrides** (Proton pin, platform, runner). See [`GameConfig`](#per-game-gameconfig). |
 | `luxtorpeda_enabled` | `bool` | `false` | `false` | Master toggle for the optional luxtorpeda native-engine plugin. When false, nothing is downloaded and no game is routed through it. |
 | `luxtorpeda_path` | `Option<String>` | `None` | `None` | Path to an externally-managed luxtorpeda install (dir containing `toolmanifest.vdf`). `None` = use Aurelia's on-the-fly download. |
+| `umu_enabled` | `bool` | `false` | `false` | Master toggle for the optional umu-launcher plugin. |
+| `umu_path` | `Option<String>` | `None` | `None` | Externally-managed umu install (a dir containing `umu-run`, or the binary). `None` = on-the-fly download. |
 | `language` | `Option<String>` | `None` | `None` | Default Steam API language *name* (e.g. `"german"`) for store text and achievements. `None` → the system locale (`core::locale`), else `"english"`. |
 | `country` | `Option<String>` | `None` | `None` | Default store price country (ISO code, e.g. `"DE"`), added in v0.1.37-2. `None` → the system locale's region, else `"US"`. Set with `config country`. |
+| `proxy` | `ProxyConfig` | empty | empty | `url` / `no_proxy` for all HTTP(S) traffic, installed as proxy env vars at startup (`core::net`). |
+| `steam_runtime_policy` | `SteamRuntimePolicy` | `Auto` | `Auto` | Global default for games whose own policy is `Auto` (host Steam vs. in-Wine Steam runtime). |
+| `install_resume` | `InstallResume` | `Manual` | `Manual` | Whether the daemon resumes interrupted installs on start (`Auto`) or waits for `install resume`. |
+| `shader_precache` | `ShaderPrecache` | `Auto` | `Auto` | Vulkan shader pre-caching before `play` (`Auto` / `Off`). |
+| `hide_uninstalled_launch_options` | `bool` | `default_true` | `true` | Hide launch options whose target isn't installed. |
+| `anticheat_auto_install` | `bool` | `default_true` | `true` | Let `play` download a missing Proton EasyAntiCheat/BattlEye runtime before a Proton launch of a game that ships one. Set with `config anticheat-auto-install`. |
+| `experimental` | `bool` | `false` | `false` | Opt-in gate for experimental features (`login --openid`, `login --web-token`); `AURELIA_EXPERIMENTAL` also enables it. |
 | `encrypt_session` | `bool` | `false` | `false` | Keep `session.json` encrypted with the OS-keyring key. Turned on automatically by the first successful login (v0.1.37). |
+| `persona_wait_secs` | `u64` | `30` | `30` | Max seconds `user` waits for the looked-up user's status (`DEFAULT_PERSONA_WAIT_SECS`). |
+| `download_limit_kbit` | `u64` | `0` | `0` | Global download limit in kbit/s, `0` = unlimited. Set with `config download-limit`. |
+
+`download_limit_bytes()` converts the limit with `kbit_to_bytes` (`kbit * 1000 / 8`).
+Installs share one `steam_cdn::RateLimiter` (`DOWNLOAD_LIMITER`,
+`src/steam_client/install.rs`), so the cap holds for all depot downloads together. A
+`LimitWatcher` rereads `config.json` every 5 s while a download runs, so a changed limit
+takes effect without a restart; an unreadable config keeps the previous rate.
 
 ### `steam_library_path` default detection
-`Default` (`config.rs:121`) calls `detect_steam_path()` (`config.rs:284`):
+`Default` (`config.rs:220`) calls `detect_steam_path()` (`config.rs:284`):
 - Windows: `C:\Program Files (x86)\Steam` if it exists.
 - Unix: candidates `~/.steam/steam`, `~/.local/share/Steam`, `~/.steam/root`, then
   every `library::steam_root_candidates()` entry (Debian, Flatpak, Snap, …).
@@ -96,32 +115,44 @@ newer fields, so older `config.json` files keep loading (tests at `config.rs:398
 - Fallback: `~/Games/Aurelia`.
 
 `load_launcher_config` re-runs detection on first load when no `config.json`
-exists yet (`config.rs:249`).
+exists yet (`config.rs:491`).
 
 ### Per-game (`GameConfig`)
-Defined at `config.rs:35`. One entry per appid in `LauncherConfig.game_configs`.
+Defined at `config.rs:34`. One entry per appid in `LauncherConfig.game_configs`.
 
 | Field | Type | Serde default | Meaning |
 | --- | --- | --- | --- |
 | `forced_proton_version` | `Option<String>` | required (nullable) | **Per-game Proton pin** (e.g. `"GE-Proton9-20"`). Overrides the global `proton_version`. |
 | `platform_preference` | `Option<String>` | required (nullable) | Force a platform (`"windows"` / `"linux"`), overriding native-vs-Proton auto-selection. |
-| `runner` | `GameRunner` | `Auto` | Launch backend: `Auto` (normal native/Proton selection) or `Luxtorpeda` (route through the plugin, Linux-only and requires `luxtorpeda_enabled`). |
+| `runner` | `GameRunner` | `Auto` | Launch backend: `Auto` (normal native/Proton selection), `Luxtorpeda` (route through the plugin, Linux-only and requires `luxtorpeda_enabled`) or `Umu` (Proton via umu-launcher, Linux-only and requires `umu_enabled`). |
+| `launch_script` | `Option<String>` | `None` | Per-game launch script wrapping the launch command; takes precedence over the auto-detected `<script_dir>/<app_id>.sh\|bat`. |
+| `pinned_manifests` | `HashMap<u32, u64>` | `{}` | Depot → manifest ids the game is pinned to (recorded by downgrade/pin). |
+| `pinned` | `bool` | `false` | Update lock: `update` / `check-updates` skip the game. |
 
 ### Enums
 
-- **`GameRunner`** (`config.rs:49`): `#[serde(rename_all = "lowercase")]`, default `Auto`. Variants `Auto`, `Luxtorpeda`. **This is the per-game backend selector a umu runner would extend.**
-- **`ChatPresence`** (`config.rs:60`): `#[serde(rename_all = "lowercase")]`, default `Offline`. Variants `Offline` (persona 7), `Online` (persona 1).
+- **`GameRunner`** (`config.rs:61`): `#[serde(rename_all = "lowercase")]`, default `Auto`. Variants `Auto`, `Luxtorpeda`, `Umu`. **This is the per-game backend selector; `Umu` was added to it exactly as the notes in §6 describe.**
+- **`ChatPresence`** (`config.rs:90`): `#[serde(rename_all = "lowercase")]`, default `Offline`. Variants `Offline` (persona 7), `Online` (persona 1).
 - **`SteamPrefixMode`** (`models.rs:8`, re-used by config): default `Shared`. Variants `Shared` (use master WINEPREFIX directly), `PerGame` (copy/symlink Steam into the game's own compatdata prefix).
 
 ### Serialization notes
-- All config is **pretty JSON** via `serde_json::to_string_pretty` (`config.rs:18`).
+- All config is **pretty JSON** via `serde_json::to_string_pretty` (`config.rs:13`).
+- Every write is **atomic** (`src/core/atomic.rs`): the bytes go to a fresh
+  `.<name>.<pid>.<n>.tmp` file next to the target (opened `create_new`, `fsync`ed), which
+  is then renamed over the target; on failure the temp file is removed and the old file
+  stays. `write_atomic_async` runs this on Tokio's blocking pool. `write_private` creates
+  the temp file with mode `0600` on Unix, so a secret is never readable by others, not
+  even briefly. Besides `config.rs` (`config.json`, `session.json`, caches,
+  `user_apps.json`), the running-games registry, collections store, install backlog,
+  Cloud sync state and the daemon's identity marker use `write_atomic` too, so a crash
+  mid-write leaves either the old or the new file, never a truncated one.
 - Forward/backward compatibility relies entirely on `#[serde(default)]`: a legacy `config.json` missing `runner`, `luxtorpeda_enabled`, `language`, etc. still parses (tests `config.rs:380`–`405`).
-- `session.json` is chmod `0600` on unix because it holds a long-lived Steam refresh token (`config.rs:228`).
+- `session.json` is owner-only (`0600`) on unix because it holds a long-lived Steam refresh token: `save_session` writes it with `write_json_private` (`config.rs:437`).
 - Since v0.1.37, `session.json` is a ChaCha20-Poly1305 envelope (`core::session_crypto::EncryptedSession`, format tag `aurelia-session-v1`) keyed by a random secret stored in the OS keyring (service `aurelia`, account `session-key`). The envelope carries a plaintext `display_name` hint. Without a keyring it is written as plaintext. A legacy password-keyed envelope (`keyring: false`) is refused with a request to log in again.
 
 ### Config dir resolution & storage
 `config_dir()` (`config.rs:190`):
-1. If env var **`AURELIA_CONFIG_DIR`** is set and non-empty, use it verbatim (the "embedding driver" override used by callers like Heroic).
+1. If env var **`AURELIA_CONFIG_DIR`** is set and non-empty, use it verbatim (the "embedding driver" override used by callers like Heroic). A non-default config dir also gets its own session daemon: the socket/pipe name carries a hash of the canonical dir, and a daemon refuses clients from another config dir (see [Daemon](Architecture-13-Daemon)).
 2. Otherwise `home_dir()?.join(".config/Aurelia")`.
 
 `home_dir()` (`config.rs:174`) tries `HOME`, then `USERPROFILE`, then `HOMEDRIVE`+`HOMEPATH` (Windows). `data_dir()` is an alias for `config_dir()` (`config.rs:210`). Image cache lives at `config_dir()/images` (`config.rs:206`). `ensure_config_dirs()` creates both (`config.rs:198`).
@@ -167,8 +198,13 @@ Supporting policy enums: `SteamRuntimePolicy` (`models.rs:15`),
 `D3D12ProviderPolicy` (`models.rs:64`: `Auto`/`Vkd3dProton`/`Vkd3dWine`).
 
 ### Session
-**`SessionState`** (`models.rs:134`): `account_name`, `steam_id`, `refresh_token`,
-`client_instance_id`. Persisted (owner-only) in `session.json`.
+**`SessionState`** (`models.rs:134`): `account_name`, `persona_name`, `steam_id`,
+`refresh_token`, `client_instance_id`, `web_token`. Persisted (owner-only) in
+`session.json`. `refresh_token` and `web_token` are `core::secret::Secret`
+(`src/core/secret.rs`): a `String` wrapper whose `Debug` prints `Secret(<redacted>)`,
+whose memory is zeroed on drop (`zeroize`), and whose value is only reachable through
+`expose()`. Serde reads and writes it as a plain string, so `session.json` keeps its
+format.
 
 ### Games / library
 | Struct | Where | Notes |
@@ -208,7 +244,7 @@ ships), `CommonNode` (`:387`: name, dlc, installdir, type, categories),
 `aurelia info --extended`).
 
 The actually-persisted state ("session, caches") all lives in `config.rs`:
-- **Session**: `SessionState` → `session.json` (`config.rs:222`).
+- **Session**: `SessionState` → `session.json` (`config.rs:437`).
 - **Library cache**: `Vec<OwnedGame>` → `library_cache.json` (`config.rs:268`).
 - **Info cache**: `CachedAppInfo` (`config.rs:301`) → `info_cache/<appid>.<lang>.<country>.json`, TTL via `info_cache_ttl()` (`config.rs:289`). One file per `(appid, language, country)` (country added in v0.1.37-2) so concurrent invocations don't clobber each other (`config.rs:315`).
 - **Tag names**: `tag_names.<lang>.json` in the data dir, the store tag vocabulary for a language.
