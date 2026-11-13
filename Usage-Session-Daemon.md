@@ -36,10 +36,18 @@ easily. The daemon collapses that to a **single logon per daemon lifetime**.
   saved session in the background and listens on a per-user endpoint: a Unix domain socket
   (`$XDG_RUNTIME_DIR/aurelia-<uid>.sock`) on Linux/macOS, or a named pipe
   (`\\.\pipe\aurelia-<user>`) on Windows.
+- **One daemon per config folder.** With a non-default `AURELIA_CONFIG_DIR`, the endpoint name
+  gets a short suffix derived from that folder (`aurelia-<uid>-<tag>.sock`,
+  `\\.\pipe\aurelia-<user>-<tag>`), so a launcher with its own config folder gets its own
+  daemon and session. If a command still reaches a daemon serving a different config folder
+  (for example through a shared `AURELIA_DAEMON_SOCKET`), the daemon refuses it with exit code
+  2 and names both folders. Point `AURELIA_DAEMON_SOCKET` at a separate socket, or set
+  `AURELIA_NO_DAEMON=1`.
 - **Transparent forwarding.** Every other `aurelia <cmd>` automatically connects to the
   daemon and runs there against the shared session, relaying stdin, stdout, stderr and the
-  exit code, so the command behaves exactly as if run directly. If no daemon is running, an
-  invocation **auto-spawns** one and then connects.
+  exit code, so the command behaves exactly as if run directly. Relative path arguments are
+  resolved against the folder you ran the command in, not the daemon's. If no daemon is
+  running, an invocation **auto-spawns** one and then connects.
 - **Opt out.** Set `AURELIA_NO_DAEMON=1` to force a command to run standalone (its own
   one-off logon), bypassing the daemon entirely.
 - **Logs follow the caller.** Logs a forwarded command produces are sent back to its

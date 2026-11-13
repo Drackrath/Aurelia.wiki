@@ -71,9 +71,11 @@ Steam ends an earlier session of the same account when a new one logs on with th
 | Flow | Method | steam-vent entry | Notes |
 |---|---|---|---|
 | Stored refresh token | `restore_session()` `client.rs:234` | `access_with_retry` → `Connection::login_with_refresh_token_and_logon_id` | Reads persisted `account_name`+`refresh_token` from `load_session()`. This is the daemon's normal path. |
-| Password + Steam Guard | `login()` `client.rs:273` | `Connection::login_with_logon_id(..., &ClientInfo::default(), logon_id())` | Three sub-paths: (a) `guard_code` provided up front (piped into `UserProvidedAuthConfirmationHandler` via an in-memory `duplex`), (b) `interactive_pin` (read code from **stdin**, `login --pin`), (c) default `DeviceConfirmationHandler` (mobile-app approve). Guard data persisted via `FileGuardDataStore::user_cache()`. |
+| Password + Steam Guard | `login()` `client.rs:396` | `Connection::login_with_logon_id(..., &ClientInfo::default(), logon_id())` | Three sub-paths: (a) `guard_code` provided up front (piped into `UserProvidedAuthConfirmationHandler` via an in-memory `duplex`), (b) `interactive_pin: Option<CodeReader>` (`login --code`/`--pin`): the caller passes a future that reads one line, and `feed_code_while` (`client.rs:15`) runs the login and feeds that line into the handler through a `duplex` pipe in the same task, so steam-vent never reads the process stdin itself, (c) default `DeviceConfirmationHandler` (mobile-app approve). Guard data persisted via `FileGuardDataStore::user_cache()`. |
 | Mobile confirm fallback | every `login()` path | `(handler, DeviceConfirmationHandler)` (0.7 tuple combinator) | If the account only allows mobile approval, the handler chain falls through to it. |
 | QR code | `login_qr()` `client.rs:365` | `Authentication.BeginAuthSessionViaQR` / `PollAuthSessionStatus` over `Connection::anonymous` | Calls `on_challenge(url)` callback to render the QR (initially + on Steam's rotation), polls up to 180 s, then exchanges the issued refresh token via `access_with_retry`. |
+
+`CodeReader` (`client.rs:11`, re-exported from `steam_client`) is a boxed future resolving to `io::Result<Option<String>>` (`None` at EOF). `cmd_login` passes `crate::output::read_line_opt()`, so a code typed into a forwarded client's terminal reaches the login through the daemon's client stdin, and a standalone run uses the shared real-stdin reader (see [15, output.rs](Architecture-15-Utils-and-Misc#outputrs-outputinput-routing)).
 
 When `login()` hits `ConnectionError::UnsupportedConfirmationAction(methods)`, the methods are mapped via `map_confirmation()` (`src/steam_client.rs:892`) into `pending_confirmations` (`SteamGuardReq::EmailCode`/`DeviceCode`/`DeviceConfirmation`) and surfaced to the caller. `pending_confirmations()` / `clear_pending_confirmations()` expose them.
 
@@ -130,15 +132,17 @@ Friends roster/watcher, chat, market price/search/inventory (separate wiki pages
 
 `src/steam_client/process.rs` manages **OS-level processes**, both the host desktop Steam client and the games Aurelia launches. It does *not* manage the steam-vent network session (that's `client.rs`).
 
-### Host desktop Steam control (Windows)
+### Host desktop Steam control (Windows and Linux)
 | Method | Purpose |
 |---|---|
-| `steam_is_running()` `process.rs:14` | Windows: reads `HKCU\Software\Valve\Steam\SteamPID`. Non-Windows: always `false`. |
-| `shutdown_steam()` `process.rs:34` | `steam.exe -shutdown`, waits ≤30 s. Editing `.acf` appmanifests is only reliable while Steam is stopped (Steam flushes app state on exit). |
-| `start_steam()` `process.rs:58` | `steam.exe -silent` (tray, no foreground window). |
+| `steam_is_running()` `process.rs:18`, `:77` | Windows: reads `HKCU\Software\Valve\Steam\SteamPID`. Linux: `crate::core::utils::is_steam_running()` (`steam.pid`, then a `/proc` scan that ignores zombies). Other platforms: always `false`. |
+| `shutdown_steam()` `process.rs:90`, `:125` | Windows: `steam.exe -shutdown`, waits ≤30 s. Linux: returns at once if Steam isn't running (a `-shutdown` would otherwise start it), else runs the Steam launcher with `-shutdown` (`start_steam_detached`) and polls `steam_is_running` with `wait_until` for up to 30 s, failing if it is still up. Editing `.acf` appmanifests is only reliable while Steam is stopped (Steam flushes app state on exit). |
+| `start_steam()` `process.rs:114`, `:145` | `-silent` (tray, no foreground window): `steam.exe` on Windows, `start_steam_detached(&["-silent"])` on Linux (`steam` on `PATH`, Flatpak, or a native root's `steam.sh`; see [15](Architecture-15-Utils-and-Misc#steam_compat--steam-client-helpers)). Other platforms: error. |
 | `write_headless_steam_cfg()` `process.rs:274` | Writes a minimal-UI `steam.cfg`. |
 
 Rationale: the running Steam client caches each game's appmanifest at startup, so on-disk changes (e.g. enabling a DLC, moving a game) aren't seen until Steam re-reads them, hence shutdown/start around manifest edits.
+
+The CLI wraps these in `steam_guard_stop` / `steam_guard_stop_optional` / `steam_guard_restart` (`src/commands/common.rs`). `with_steam_stopped(managed, json, op)` runs the guarded operation and always restarts Steam afterwards, through `settle_with_restart`: if the operation failed its error is returned (a restart failure is only logged), otherwise a restart failure is returned. `move`, `relink`/`import` and `enable`/`disable --restart-steam` use it, and a DLC install calls `settle_with_restart` directly, so a failed operation no longer leaves Steam stopped. A DLC install stops Steam only after its `InstallGuard` is registered, so the earlier `?` returns can't leave Steam stopped either.
 
 ### Wine-prefix / Proton bridging helpers (Linux)
 These scan `/proc` (`scan_proc_pids()` `process.rs:154`) to find and control Steam/Proton processes by environment:
@@ -210,11 +214,11 @@ This section feeds the umu integration plan. `launch.rs` is documented separatel
 A boolean flag (`steam_enabled`) flows: CLI/play → `play_game()` (`launch.rs:8`) → `spawn_game_process()` (`process.rs:345`) → `PipelineContext.steam_enabled` → launch stages and runners.
 
 - **Forced on for non-owned apps:** `play_game()` sets `steam_enabled = steam_enabled || !app.is_owned` (`launch.rs:20`). A **Family-Shared** game can only be authorized by a *running host Steam client*, so it always needs the bridge.
-- **Linux:** when enabled, `crate::utils::ensure_steam_running()` is invoked (`launch.rs:27`) so the host client is up for Steamworks/Family-Sharing init.
+- **Linux:** when enabled, `crate::utils::ensure_steam_running()` is invoked (`launch.rs:27`) so the host client is up for Steamworks/Family-Sharing init. It starts Steam via `start_steam_detached(&["-silent"])`, which reaps the child on a background thread so a long-lived daemon collects no zombies.
 - **DLL overrides differ by mode** (`src/utils.rs:786`):
   - *standalone* (`steam_enabled = false`): Aurelia **neutralizes** Steam DLLs (`steamclient=n`, `steam_api=n`, `lsteamclient=`, …) so the game runs with no client.
   - *bridged* (`steam_enabled = true`): those overrides are left at Proton defaults so **`lsteamclient` loads builtin and bridges to the running host client**.
-- **Runner wiring** (`src/infra/runners/wine_tkg.rs:560`): when `steam_enabled`, the runner sets `STEAM_COMPAT_CLIENT_INSTALL_PATH` to the real host Steam install (`crate::utils::host_steam_client_path()`), falling back to a "fake steam trap" (`setup_fake_steam_trap`) when no host install exists.
+- **Runner wiring** (`src/infra/runners/wine_tkg.rs:807`): when `steam_enabled`, the runner sets `STEAM_COMPAT_CLIENT_INSTALL_PATH` to the real host Steam install (`crate::utils::host_steam_client_path()`: the Steam root with the newest sign-in, and only if a real client is installed there, on `PATH` or as a Flatpak), falling back to a "fake steam trap" (`setup_fake_steam_trap`) when no host install exists.
 
 > **umu note:** `umu-launcher` itself sets `STEAM_COMPAT_CLIENT_INSTALL_PATH` (to its own ulwgl/umu fake-steam path) and `STEAM_COMPAT_APP_ID`/`PROTONPATH`/`GAMEID`. Any umu runner must reconcile with Aurelia's existing `steam_enabled` logic: in bridged mode it must point at the **real host Steam** (or the umu integration breaks Family-Sharing). In standalone mode umu's own fake-steam path is appropriate. The DLL-override split in `build_dll_overrides` (`src/utils.rs:771`) and the `STEAM_COMPAT_APP_ID` process-tracking contract (used by `kill_processes_for_app`, `process.rs:120`) must be preserved.
 

@@ -9,11 +9,17 @@ profile pages.
 
 To receive friend data and incoming messages, the session must announce a Steam
 **presence**. Steam treats a refresh-token logon as *offline* and withholds friend persona
-state and chat until a presence is declared. The [`daemon`](Usage-Session-Daemon#daemon) does this automatically
-on connect using the configured [`config presence`](Usage-Configuration#config-presence). A standalone session
-announces it on demand. Presence **defaults to offline**, which is an *invisible* presence:
+state and chat until a presence is declared. Aurelia announces the configured
+[`config presence`](Usage-Configuration#config-presence) on demand, the first time a command
+needs friend data or chat (`friends`, `user`, `chat open`, …), both in the
+[`daemon`](Usage-Session-Daemon#daemon) and standalone. Presence **defaults to offline**, which is an *invisible* presence:
 you appear offline to friends but still sync your friends list and receive messages. Change
 it with [`config presence`](Usage-Configuration#config-presence).
+
+**While the Steam client runs on the same machine**, Aurelia doesn't announce a presence at
+all, because doing so would sign that Steam client out of Friends & Chat. `friends` and
+`chat open` then print a note that names, status and incoming messages may be missing. Close
+Steam if you need them from Aurelia.
 
 Since v0.2.0 a connection announces a given presence **once**. Steam ignores friend lookups
 for 10 to 20 seconds after each announcement, so repeating it on every `user` or `chat open`
@@ -51,8 +57,9 @@ play`, or `invisible` for your own invisible presence). The `--json` output is a
 are listed. `persona_state` is the raw EPersonaState integer).
 
 Through the [`daemon`](Usage-Session-Daemon#daemon) the roster is served from a background watcher that keeps it
-live as Steam pushes friend/persona updates, so a call **right after the daemon starts** may
-be briefly empty or have friends without a name until the initial data arrives. The watcher
+live as Steam pushes friend/persona updates. The first `friends` call that announces the
+presence waits up to 5 seconds for names to arrive, but it may still list some friends
+without a name until the initial data is in. The watcher
 asks Steam again for friends still without a name every 5 seconds for about 30 seconds after
 startup, and it follows the daemon to a new connection after a reconnect. Standalone it does
 a short best-effort collection over a fresh connection.

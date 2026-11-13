@@ -10,7 +10,9 @@ An `<ID>` is a Workshop **published-file id**, the numeric id in a Workshop page
 [`workshop browse`](#workshop-browse). Wherever ids are accepted, a **collection** id may
 be given in its place: by default a collection is **expanded to its member items**
 (recursively, with cycles and duplicates removed), and each member is acted on. Pass
-`--no-recurse` to act on the listed id itself without expanding.
+`--no-recurse` to act on the listed id itself without expanding. Only entries Steam marks as
+collections are expanded. An ordinary item that lists **required items** is still an item:
+it is acted on by itself, and its required items are not installed or subscribed with it.
 
 **What gets stored.** Installing downloads an item's content into
 
@@ -73,8 +75,9 @@ The text view prints id, title, owning app, type (`item`/`collection`), and, for
 size and content manifest id, and for collections the member count. The `--json` output is an
 array of objects (a single id still yields a one-element array): `{ "id", "app_id",
 "title", "hcontent_file", "file_url", "file_size", "time_updated", "kind"
-("Item"|"Collection"), "children": [<id>...] }` (`children` is populated for collections,
-empty otherwise, and `hcontent_file` is `0` for legacy/collection entries).
+("Item"|"Collection"), "children": [<id>...] }` (`children` holds a collection's members, or
+an item's required items, and is empty otherwise; `hcontent_file` is `0` for
+legacy/collection entries).
 
 ```bash
 aurelia workshop info 1234567890

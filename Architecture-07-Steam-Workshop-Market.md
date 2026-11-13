@@ -51,16 +51,17 @@ It sets `return_details(true)` and `return_children(true)` so each result maps t
 
 ### 2.2 Info (item & collection)
 
-- `fetch_published_file_details` (`src/steam_client/workshop.rs:78`): batched `PublishedFile.GetDetails` for a slice of ids. Sets `includechildren(true)`. Ids the service returns no usable data for (`result != 1` or zero id, i.e. deleted/private/invalid) are skipped with a warning rather than failing the batch.
-- `detail_to_workshop_item` (`src/steam_client/workshop.rs:35`): free helper mapping a `PublishedFileDetails` into a `WorkshopItem`. An entry is classified `WorkshopItemKind::Collection` when it has `children` or `num_children() > 0`, otherwise `WorkshopItemKind::Item`. A `fallback_app_id` is supplied because `QueryFiles` results sometimes omit `consumer_appid`.
+- `fetch_published_file_details` (`src/steam_client/workshop.rs:107`): batched `PublishedFile.GetDetails` for a slice of ids. Sets `includechildren(true)`. Ids the service returns no usable data for (`result != 1` or zero id, i.e. deleted/private/invalid) are skipped with a warning rather than failing the batch.
+- `detail_to_workshop_item` (`src/steam_client/workshop.rs:70`): free helper mapping a `PublishedFileDetails` into a `WorkshopItem`. An entry is classified `WorkshopItemKind::Collection` only when its `file_type()` is `FILE_TYPE_COLLECTION` (2, `k_EWorkshopFileTypeCollection`), otherwise `WorkshopItemKind::Item`. A plain item can also have `children`: those are its required items, kept in `WorkshopItem.children` but not expanded. A `fallback_app_id` is supplied because `QueryFiles` results sometimes omit `consumer_appid`.
 
 ### 2.3 Collections expansion
 
-`expand_collections` (`src/steam_client/workshop.rs:171`) flattens a mix of item and collection ids into a de-duplicated, first-seen-ordered list of **leaf** item ids:
+`expand_collections` (`src/steam_client/workshop.rs:200`) flattens a mix of item and collection ids into a de-duplicated, first-seen-ordered list of **leaf** item ids:
 
 - Breadth-first by depth level: a whole frontier is resolved in one batched `GetDetails` call.
 - Cycle protection via a `visited` set. Recursion capped at `MAX_COLLECTION_DEPTH = 8` (`src/steam_client/workshop.rs:29`). At the cap, remaining ids are treated as leaves.
 - Unknown ids (those Steam returned nothing for) are also treated as leaves so the caller still sees them.
+- Each level is processed by `expand_frontier` (`src/steam_client/workshop.rs:35`): only `Collection` entries are expanded. An item's required items are logged at debug level, not added.
 
 This is what lets `workshop install/subscribe/uninstall` accept a collection id and act on every member (the CLI's `--no-recurse` flag bypasses it).
 

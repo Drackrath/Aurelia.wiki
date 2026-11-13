@@ -48,6 +48,9 @@ declared in `wine_capture.rs`.
 
 - **Writes to `stderr`** (`cli.rs:30`) so `stdout` stays clean for `--json`
   output.
+  The library crate sets `#![warn(clippy::print_stdout)]` (`src/lib.rs`), so library
+  code such as the Proton runner reports progress through `tracing` instead of
+  `println!` and never writes into `--json` stdout.
 - ANSI colour only when `stderr` is an interactive terminal (`cli.rs:33`).
 - Target names shown only at `-vv` or higher (`cli.rs:34`).
 
@@ -58,7 +61,7 @@ then falls back to a `-v`-derived directive set:
 | --- | --- | --- |
 | `AURELIA_LOG` | highest | Full manual `EnvFilter` (`cli.rs:43`) |
 | `RUST_LOG` | next | Conventional fallback (`cli.rs:44`) |
-| `-v` count | lowest | `default_directives(verbosity)` (`cli.rs:53`) |
+| `-v` count | lowest | `default_directives(verbosity)` (`cli.rs:188`) |
 
 `default_directives` keeps the default quiet (warnings and errors only, so
 progress chatter like session restore and cloud sync stays behind `-v`) and
@@ -71,7 +74,10 @@ RPC look like a silent hang:
 | `0` | `warn` |
 | `1` | `debug,steam_vent=info,steam_vent_proto=info` |
 | `2` | `debug,steam_vent=debug,steam_vent_proto=debug` |
-| `3+` | `trace` |
+| `3+` | `trace,steam_vent=debug` |
+
+`steam_vent` stays capped at `debug` even at `-vvv`, because its `trace` output can
+dump tokens.
 
 This subscriber is the *process-wide* logger. It is unrelated to per-launch
 files, which are written directly to disk by the session/event writers below.

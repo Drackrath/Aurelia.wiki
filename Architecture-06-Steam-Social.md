@@ -90,9 +90,9 @@ is used for *announcing your own* presence, see section 5.
 
 | Method | Location | Notes |
 | --- | --- | --- |
-| `request_friend_data(ids)` | `:338` | Fire-and-forget `CMsgClientRequestFriendData`. Responses arrive async as persona-state messages |
+| `request_friend_data(ids)` | `:295` | Fire-and-forget `CMsgClientRequestFriendData`. Responses arrive async as persona-state messages. A no-op until this connection has announced a persona (`announced_persona()` is `None`): a request from an offline session would overwrite other clients' rosters |
 | `drain_persona_data(...)` | `:365` | Internal helper that requests persona data in chunks and drains each response burst before the next. Shared by the watcher and the snapshot helper |
-| `run_friends_watcher(roster)` | | Long-lived: announces presence, recovers the logon burst, then loops on `CMsgClientFriendsList` / `CMsgClientPersonaState` / `CMsgClientPlayingSessionState` / `CMsgClientLoggedOff` streams. Re-requests persona data in chunks whenever the friends list changes, and re-requests friends without a name every 5 s, 6 times, after startup (Steam ignores requests for a while after the presence announcement). A dropped (lagged) notification no longer ends the loop. Returns `WatcherEnd::LoggedOff(eresult)` when Steam ends the session, or `WatcherEnd::StreamsClosed`. Used by the daemon |
+| `run_friends_watcher(roster)` | `:360` | Long-lived: recovers the logon burst (it no longer announces presence itself; the daemon announces before serving `friends`, see section 5), then loops on `CMsgClientFriendsList` / `CMsgClientPersonaState` / `CMsgClientPlayingSessionState` / `CMsgClientLoggedOff` streams. Re-requests persona data in chunks whenever the friends list changes, and re-requests friends without a name every 5 s, 6 times, after startup (Steam ignores requests for a while after the presence announcement). A dropped (lagged) notification no longer ends the loop. Returns `WatcherEnd::LoggedOff(eresult)` when Steam ends the session, or `WatcherEnd::StreamsClosed`. Used by the daemon |
 | `collect_friends(wait)` | `:469` | One-shot bounded snapshot for standalone (non-daemon) CLI use. Best-effort, sorted by persona name (None last) then SteamID64 |
 
 ### SteamID resolution
@@ -166,7 +166,9 @@ The interactive `aurelia chat open <steamid>` flow is driven from
 `cmd_chat_open` in `src/main.rs:1982`, not from `chat.rs` itself. It:
 
 1. announces presence so Steam delivers incoming messages
-   (`announce_configured_presence`),
+   (`announce_configured_presence`; skipped while the host Steam client runs, in
+   which case a non-JSON session prints a note that names, status and incoming
+   messages may be missing),
 2. builds the `ChatClient` via `chat_client()` and calls `chat.listen()` for the
    live event stream (`src/main.rs:1992-1993`),
 3. `select!`s between incoming `ChatEvent`s (rendered by `render_chat_event`,
@@ -192,7 +194,7 @@ plus a `reqwest` client.
 | `http` | `reqwest::Client` (20s timeout, `aurelia` UA, **redirects disabled**) |
 | `steam_id` | SteamID64 this session is authenticated as |
 | `sessionid` | The `sessionid` CSRF token (a client-generated 24-hex value, which Steam only checks matches the form field on POSTs) |
-| `cookie` | Pre-rendered `Cookie:` header value |
+| `cookie` | `Cookie:` header value behind `Arc<Mutex<Secret>>`, so cookies Steam sets during the market eligibility check can be merged in (clones share it) |
 
 Cookies are hand-set on a `Cookie:` header rather than via reqwest's cookie store,
 so no extra crate feature is needed.
@@ -220,8 +222,9 @@ extra logon.
 | --- | --- | --- |
 | `steam_id()` | `:65` | Authenticated SteamID64 |
 | `sessionid()` | `:70` | CSRF token, echoed in POST bodies for write actions |
-| `get_text(url)` | `:77` | Authenticated GET returning body text. Runs through `read_checked` |
-| `read_checked(resp)` | `:90` | Maps failures: 429 → rate-limit, 401/403 → session rejected (`aurelia login --reconnect`), redirect to `eligibilitycheck` → Market not yet available, redirect to `/login` → session rejected |
+| `get_text(url)` | `:77` | Authenticated GET (`send_get`) returning body text. If Steam redirects to its market `eligibilitycheck` page, it visits that page once (`pass_eligibility_check`, `:104`), merges the returned `Set-Cookie` values into the session's cookie header and retries the GET once. Then runs through `read_checked` |
+| `pass_eligibility_check(url)` | `:104` | A redirect to `/login` → session rejected. No `Set-Cookie` in the reply → `ineligible_error()` (typed `AccessDenied`: Market not yet available). Otherwise `merge_cookies` (`:173`) adds/updates cookies but never lets the server replace `steamLoginSecure` or `sessionid` |
+| `read_checked(resp)` | `:200` | Maps failures: 429 → rate-limit, 401/403 → session rejected (`aurelia login --reconnect`), redirect to `eligibilitycheck` → Market not yet available (`ineligible_error`), redirect to `/login` → session rejected |
 | `ECON_IMAGE_BASE` | `:15` | CDN base for economy item icons (relative `icon_url` values) |
 
 Redirects are disabled deliberately: an unauthenticated request bounces to the
@@ -240,7 +243,8 @@ startup.
 | Method | Location | Behaviour |
 | --- | --- | --- |
 | `announce_persona(persona_state)` | `src/steam_client/friends.rs` | Sends `CMsgClientChangeStatus` with `need_persona_response=true` so Steam pushes friends' persona state in reply. `persona_state` is a raw `EPersonaState`. Since v0.2.0 it skips the send when this connection (by `session_id`) already announced the same state: Steam ignores friend-data requests for 10 to 20 s after each announcement |
-| `announce_configured_presence()` | `:327` | Reads `LauncherConfig::chat_presence`, falls back to **invisible (7)** if config can't be read |
+| `announce_configured_presence()` | `:280` | Returns without announcing while the host Steam client runs (`host_steam_owns_presence`). Otherwise reads `LauncherConfig::chat_presence`, falls back to **invisible (7)** if config can't be read |
+| `host_steam_owns_presence()` | `:204` | `crate::core::utils::is_steam_running()`. A desktop Steam client on the same account would be signed out of Friends & Chat by Aurelia's announcement, so Aurelia stays unannounced |
 
 The configured presence comes from `ChatPresence` in `src/config.rs:60`:
 
@@ -251,9 +255,14 @@ The configured presence comes from `ChatPresence` in `src/config.rs:60`:
 
 `ChatPresence` derives `Default` → `Offline`, and `LauncherConfig.chat_presence`
 is `#[serde(default)]` (`src/config.rs:81`), so an unset config yields invisible.
-Both `run_friends_watcher` and the standalone `collect_friends`/`cmd_chat_open`
-call `announce_configured_presence` so presence is announced whether running under
-the daemon or standalone.
+The standalone `collect_friends`/`cmd_chat_open` call `announce_configured_presence`
+directly. Under the daemon, `shared_roster` calls `announce_and_await_names`
+(`src/daemon/mod.rs:365`): it announces, and on the session's first announcement waits
+up to 5 s for every friend in the roster to get a persona name. `run_friends_watcher`
+does not announce. While the host Steam client runs nothing is announced, so persona
+names, status and incoming chat may be missing. `cmd_friends` (non-JSON) and
+`cmd_chat_open` then print a note saying so (`HOST_STEAM_NOTE`,
+`src/commands/social.rs`).
 
 ---
 
@@ -263,7 +272,7 @@ the daemon or standalone.
 
 | Caller | Calls | Where |
 | --- | --- | --- |
-| `src/daemon/mod.rs` | `run_friends_watcher(roster)` | `:206`. The daemon owns the shared `Arc<RwLock<Roster>>` (`:68`, `:128`) and imports `Friend`, `Roster`, `SteamClient` (`:29`) |
+| `src/daemon/mod.rs` | `run_friends_watcher(roster)`, `announce_configured_presence` (in `announce_and_await_names`) | `:206`. The daemon owns the shared `Arc<RwLock<Roster>>` (`:68`, `:128`) and imports `Friend`, `Roster`, `SteamClient` (`:29`) |
 | `src/main.rs` `cmd_chat_open` | `chat_client()`, `chat.listen()`, `send_chat_message`, `announce_configured_presence` | `src/main.rs:1982-2041` |
 | `src/main.rs` | `send_chat_message`, `recent_chat_messages` | `src/main.rs:1894`, `:1911` |
 | `friends.rs::announce_configured_presence` | `crate::config::load_launcher_config` → `ChatPresence::persona_state` | `src/steam_client/friends.rs:328`, `src/config.rs:68` |

@@ -30,10 +30,10 @@ behalf, so the machine logs on **once per daemon lifetime** rather than once per
 Concretely, the daemon provides:
 
 - **Session reuse**: a single live Steam connection shared by all commands
-  (`shared_restored_client`, `src/daemon/mod.rs:277`).
+  (`shared_restored_client`, `src/daemon/mod.rs:479`).
 - **Background friends roster**: one watcher task fills a shared roster cache from Steam
-  broadcasts (`spawn_watcher`, `src/daemon/mod.rs:196`, served by `shared_roster`,
-  `src/daemon/mod.rs:295`).
+  broadcasts (`spawn_watcher`, `src/daemon/mod.rs:334`, served by `shared_roster`,
+  `src/daemon/mod.rs:497`).
 - **Long-running work that survives the client**: installs and game launches run *inside*
   the daemon process, so a quick CLI invocation can kick them off and a later, separate
   invocation can list/pause/stop them. `install list`, `install pause` and `install stop`
@@ -72,7 +72,7 @@ logon.
 
 The split between "client" and "server" is just whether `DAEMON` (a process-global
 `OnceLock<DaemonState>`) is initialized: `in_daemon()` returns `true` only in the daemon
-process (`src/daemon/mod.rs:43`, `src/daemon/mod.rs:117`).
+process (`src/daemon/mod.rs:147`, `src/daemon/mod.rs:239`).
 
 ### 2.2 Transport (`transport.rs`)
 
@@ -82,17 +82,24 @@ server and client code stay generic over the concrete type.
 
 | Platform | Endpoint type | Default path | Code |
 | --- | --- | --- | --- |
-| Unix | Unix domain socket | `$XDG_RUNTIME_DIR/aurelia-<uid>.sock` (falls back to temp dir) | `src/daemon/transport.rs:13-55` |
-| Windows | Named pipe | `\\.\pipe\aurelia-<USERNAME>` | `src/daemon/transport.rs:57-109` |
+| Unix | Unix domain socket | `$XDG_RUNTIME_DIR/aurelia-<uid>.sock` (falls back to temp dir) | `src/daemon/transport.rs:82-211` |
+| Windows | Named pipe | `\\.\pipe\aurelia-<USERNAME>` | `src/daemon/transport.rs:214-292` |
 
 - The endpoint can be overridden with `AURELIA_DAEMON_SOCKET` (set by the `--socket` flag,
-  see `src/main.rs:795-799`), letting a driver isolate its own daemon
-  (`src/daemon/transport.rs:18-21`, `src/daemon/transport.rs:65-70`).
-- On Unix, `bind()` removes a stale socket file from a crashed previous run before binding
-  (`src/daemon/transport.rs:38-43`).
+  see `src/main.rs:163-169`), letting a driver isolate its own daemon
+  (`src/daemon/transport.rs:100-105`, `src/daemon/transport.rs:221-230`).
+- Daemons are kept separate per config directory. When `AURELIA_CONFIG_DIR` points
+  somewhere other than the default `~/.config/Aurelia` (compared after canonicalizing),
+  `config_dir_tag` adds a short hash of that path to the default name:
+  `aurelia-<uid>-<tag>.sock` on Unix (`unix_endpoint_for`), `\\.\pipe\aurelia-<USERNAME>-<tag>`
+  on Windows. The tag is `stable_logon_id` of the canonical path as 8 hex digits
+  (`config_tag_for`, `src/daemon/transport.rs:28`). An explicit `AURELIA_DAEMON_SOCKET`
+  is used as-is (`src/daemon/transport.rs:13-61`).
+- On Unix, `bind()` removes a stale socket file from a crashed previous run before binding,
+  but only if it is a socket owned by this user (`src/daemon/transport.rs:173-182`).
 - On Windows, the listener uses `first_pipe_instance(true)` and, on each accept, swaps in a
-  fresh pipe instance for the next client (`src/daemon/transport.rs:79-93`). `connect()`
-  retries on `ERROR_PIPE_BUSY` (231) (`src/daemon/transport.rs:98-107`).
+  fresh pipe instance for the next client (`src/daemon/transport.rs:262-276`). `connect()`
+  retries on `ERROR_PIPE_BUSY` (231) (`src/daemon/transport.rs:279-290`).
 
 ### 2.3 Wire protocol (`proto.rs`)
 
@@ -104,7 +111,7 @@ stop a malformed prefix from triggering a huge allocation
 
 | Constant | Value | Direction | Meaning |
 | --- | --- | --- | --- |
-| `C_HEADER` | `0x01` | client → daemon | First frame: JSON `{ argv }` ([`Header`](https://github.com/Drackrath/Aurelia/blob/main/src/daemon/mod.rs#L35-L38)) |
+| `C_HEADER` | `0x01` | client → daemon | First frame: JSON `{ argv, config_dir, cwd }` ([`Header`](https://github.com/Drackrath/Aurelia/blob/main/src/daemon/mod.rs#L37-L45)) |
 | `C_STDIN` | `0x02` | client → daemon | A chunk of the client's stdin |
 | `C_STDIN_EOF` | `0x03` | client → daemon | Client's stdin reached EOF |
 | `C_STDOUT` | `0x11` | daemon → client | A chunk of the command's stdout |
@@ -118,9 +125,17 @@ Defined in `proto.rs`, where `write_frame`/`read_frame` are the only two functio
 
 <a id="header"></a>
 ```rust
-// src/daemon/mod.rs:35
-struct Header { argv: Vec<String> } // argv[0] is the program name, so the daemon can Cli::try_parse_from it
+// src/daemon/mod.rs:37
+struct Header {
+    argv: Vec<String>,           // argv[0] is the program name, so the daemon can Cli::try_parse_from it
+    config_dir: Option<PathBuf>, // client's canonical config dir (omitted by old clients)
+    cwd: Option<PathBuf>,        // client's working directory (omitted by old clients)
+}
 ```
+
+`config_dir` lets the daemon refuse a client that uses a different config directory
+(see §3.2). `cwd` lets relative path arguments resolve against the client's directory
+rather than the daemon's (see §3.2).
 
 ### 2.4 Auto-forwarding: which commands forward vs. run locally
 
@@ -144,11 +159,11 @@ struct Header { argv: Vec<String> } // argv[0] is the program name, so the daemo
 
 ### 2.5 Lifecycle: start / stop / list / upgrade
 
-- **Start (explicit):** `aurelia daemon` → `run_server()` (`src/daemon/server.rs:68`). It
+- **Start (explicit):** `aurelia daemon` → `run_server()` (`src/daemon/server.rs:140`). It
   first checks whether a daemon is already listening and exits cleanly if so (so the
   auto-spawn race is safe). It binds **before** the initial session restore, so it is
   reachable immediately. The (possibly slow/failing) logon runs in the background and only
-  blocks the first command that needs auth (`src/daemon/server.rs:62-98`).
+  blocks the first command that needs auth (`src/daemon/server.rs:140-205`).
 - **Start (implicit/auto-spawn):** the client spawns one on demand (see §4).
 - **List:** `aurelia daemon list` → `cmd_daemon_list` (`src/main.rs:2922`) enumerates
   processes via `proc_admin::find_aurelia_processes()` filtered by `is_daemon`.
@@ -158,22 +173,22 @@ struct Header { argv: Vec<String> } // argv[0] is the program name, so the daemo
   len)` every 5 s; when it changes (an `aurelia` upgrade) the daemon exits **once idle**
   (`INFLIGHT == 0`) so the next forwarded command auto-spawns a daemon running the new code,
   rather than serving stale code that might reject a newly added subcommand
-  (`src/daemon/server.rs:36-60`, `src/daemon/server.rs:17-34`).
+  (`src/daemon/server.rs:69-82`, `src/daemon/server.rs:33-47`).
 
 ### 2.6 Daemonizing / detaching stdio
 
 The client spawns the daemon **detached** so it outlives the spawning shell (or the Heroic
 process that invoked `aurelia`), with all three std streams sent to null
-(`spawn_daemon`, `src/daemon/client.rs:44-55`):
+(`spawn_daemon`, `src/daemon/client.rs:128-138`):
 
-- **Unix** (`detach`, `src/daemon/client.rs:57-62`): `cmd.process_group(0)` puts the daemon
+- **Unix** (`detach`, `src/daemon/client.rs:140-145`): `cmd.process_group(0)` puts the daemon
   in a new process group so it survives the parent's exit.
-- **Windows** (`detach`, `src/daemon/client.rs:64-76`): creation flags
+- **Windows** (`detach`, `src/daemon/client.rs:147-159`): creation flags
   `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`. Crucially, Windows spawns children with
   `bInheritHandles=TRUE`, so a detached child would inherit every inheritable handle the
   parent holds, including the stdout/stderr pipes Heroic handed `aurelia`. The long-lived
   daemon would then keep those pipes open forever and Heroic would never see EOF. To prevent
-  this, `clear_std_handle_inheritance` (`src/daemon/client.rs:78-97`) calls **`windows-sys`**
+  this, `clear_std_handle_inheritance` (`src/daemon/client.rs:161-180`) calls **`windows-sys`**
   `GetStdHandle` + `SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0)` on stdin, stdout,
   stderr *before* spawning, clearing the inherit flag so the daemon can't capture them.
 
@@ -183,7 +198,7 @@ process that invoked `aurelia`), with all three std streams sent to null
 
 ### 3.1 Accept loop
 
-`run_server()` (`src/daemon/server.rs:68-112`) binds the endpoint, spawns three background
+`run_server()` (`src/daemon/server.rs:140-205`) binds the endpoint, spawns three background
 tasks, then loops accepting connections and spawning a `handle(stream)` task per connection:
 
 - `tokio::spawn(state.ensure_session())`: establish the shared session in the background,
@@ -196,34 +211,43 @@ tasks, then loops accepting connections and spawning a `handle(stream)` task per
 - `tokio::spawn(state.liveness_loop())`: keep it alive (probe + reconnect, see §3.4).
 - `tokio::spawn(watch_for_upgrade(...))`: self-restart on binary change.
 
-### 3.2 Handling one forwarded command (`handle`, `src/daemon/server.rs:182-218`)
+### 3.2 Handling one forwarded command (`handle`, `src/daemon/server.rs:372-442`)
 
 1. An `InflightGuard` increments `INFLIGHT` for the request's lifetime (so the upgrade
-   watcher never restarts mid-request) (`src/daemon/server.rs:17-34`, `:187`).
-2. `read_header` reads the opening `C_HEADER` frame and parses the argv
-   (`src/daemon/server.rs:120-130`).
+   watcher never restarts mid-request) (`src/daemon/server.rs:33-47`, `:377`).
+2. `read_header` reads the opening `C_HEADER` frame and parses the whole `Header`
+   (`src/daemon/server.rs:247-257`). The client's `config_dir` is canonicalized and
+   compared with the daemon's own (`config_dir_mismatch`, `src/daemon/mod.rs:55`). If both
+   are known and differ, the command is not run: `report_refusal`
+   (`src/daemon/server.rs:260`) prints an error naming both directories (a JSON
+   `invalid_input` error line under `--json`) and the request exits with code 2. A header
+   without `config_dir` (an older client) is accepted.
 3. Two pumps wire stdio over the socket:
    - `spawn_output_pump`: drains the command's captured stdout/stderr (`OutChunk` from an
-     `mpsc` channel) into `C_STDOUT`/`C_STDERR` frames (`src/daemon/server.rs:134-153`).
+     `mpsc` channel) into `C_STDOUT`/`C_STDERR` frames (`src/daemon/server.rs:276-294`).
    - `spawn_stdin_pump`: reads `C_STDIN`/`C_STDIN_EOF` frames and feeds them to the
-     command's stdin (`src/daemon/server.rs:157-178`).
+     command's stdin (`src/daemon/server.rs:302-331`).
 4. The command runs via `crate::output::scoped(ctx, relay::scoped(relay, crate::run_argv(argv)))`.
    `run_argv` is the **same** entry point local execution uses, and `OutputCtx` routes its
-   stdio into the socket. The `Relay` (built by `output_relay` from the requester's `-v`
+   stdio into the socket. The `OutputCtx` also carries the client's `cwd` from the header,
+   so `absolutize_path_args` (`src/main.rs:261`) resolves relative path arguments
+   (`--library`, `--script`, `cloud sync --path`, a `--proton` path, …) against the
+   client's directory via `output::user_path` instead of the daemon's. The `Relay` (built by `output_relay` from the requester's `-v`
    count) sends the command's tracing events and a launched game's piped output to the same
    socket, at the requester's verbosity. A verbose `play` additionally holds a
    `watch_daemon` guard so the daemon's own background events reach it, prefixed
    `[daemon] `. See [Logging: the output relay](Architecture-14-Infra-Logging#daemon-logging-and-the-output-relay-relayrs).
-5. `super::maybe_refresh_after(&argv)` (`src/daemon/mod.rs:364`): if the command was
+5. `super::maybe_refresh_after(&argv)` (`src/daemon/mod.rs:588`, skipped for a refused
+   request): if the command was
    `login`/`logout` (and not a read-only `--health`/`--reconnect`), invalidate and
    re-establish the shared session immediately so the next request sees the new/cleared
    token without waiting on a file-mtime tick.
 6. Drain output, send the `C_EXIT` frame with the exit code, shut down the write half
-   (`src/daemon/server.rs:210-217`).
+   (`src/daemon/server.rs:434-441`).
 
 ### 3.3 The shared `SteamClient` session
 
-The canonical session lives in `DaemonState`/`Slot` (`src/daemon/mod.rs:62-90`):
+The canonical session lives in `DaemonState`/`Slot` (`src/daemon/mod.rs:169-199`):
 
 - `Slot.client: Option<SteamClient>`: the one authenticated client holding the live
   connection.
@@ -232,7 +256,7 @@ The canonical session lives in `DaemonState`/`Slot` (`src/daemon/mod.rs:62-90`):
   than per request.
 - `Slot.last_failure`: gates retries to one per `RESTORE_RETRY_BACKOFF` (30 s). A transient
   failure self-heals on a later command, but a persistently bad/throttled token is **not**
-  retried fast enough to re-create the logon storm (`src/daemon/mod.rs:96-114`).
+  retried fast enough to re-create the logon storm (`src/daemon/mod.rs:209-236`).
 - `Slot.last_error` (v0.1.37-2): the classified `RestoreFailure` (`ErrorKind`,
   `retry_after`, reason) of the last failed restore. `last_restore_error()` exposes it, and
   `authed_client()` turns it into a typed error, so a forwarded command reports *why* the
@@ -242,7 +266,7 @@ The canonical session lives in `DaemonState`/`Slot` (`src/daemon/mod.rs:62-90`):
   `restore_session` rewrites the file. Recording the pre-restore mtime made every following
   command look like a token change and log on again.
 
-`ensure_session` (`src/daemon/mod.rs:144-186`) restores the session from the stored token
+`ensure_session` (`src/daemon/mod.rs:267-325`) restores the session from the stored token
 only when needed (`Slot::is_current`), double-checked under the write lock. On success it
 also starts the friends watcher. Since v0.2.0 `spawn_watcher` replaces any watcher still
 running and clears the roster on every restore, because each restore opens a new connection
@@ -251,21 +275,27 @@ and the old watcher would stay tied to the old one. When the watcher returns
 slot only if that session is still current, so the next command reconnects. At startup
 (`server.rs`) the daemon calls `use_stable_logon_id` with its config folder and socket path
 (see [03, Logon IDs](Architecture-03-Steam-Client-Core#logon-ids)). `shared_restored_client`
-(`src/daemon/mod.rs:277`) is the daemon-side replacement for the CLI's `restored_client()`:
+(`src/daemon/mod.rs:479`) is the daemon-side replacement for the CLI's `restored_client()`:
 it returns a `SteamClient::from_shared(connection)` (a cheap Arc-backed clone over the one
 live connection, **no logon**), or an unauthenticated client if no session exists.
 
 ### 3.4 Liveness & roster
 
-- `liveness_loop` (`src/daemon/mod.rs:240-259`) probes the shared connection every 60 s
+- `liveness_loop` (`src/daemon/mod.rs:435-454`) probes the shared connection every 60 s
   (`probe_alive`), re-probes after 2 s on failure (to avoid burning a logon on a transient
   hiccup), and only then `invalidate()`s + `ensure_session()`s. steam-vent leaves a
   `Connection` API-usable after the socket dies, so this is the only way a dropped session
   heals without a command failing first.
 - The **friends roster** is an `Arc<RwLock<Roster>>` populated asynchronously by the single
-  watcher task (`run_friends_watcher`). `shared_roster` (`src/daemon/mod.rs:295`) reads and
-  sorts it. `invalidate` (`src/daemon/mod.rs:219-233`) tears down the session, aborts the
+  watcher task (`run_friends_watcher`). `shared_roster` (`src/daemon/mod.rs:497`) reads and
+  sorts it. `invalidate` (`src/daemon/mod.rs:413-428`) tears down the session, aborts the
   watcher, and clears the roster so a reconnect starts fresh.
+- The watcher no longer announces presence itself. `shared_roster` first calls
+  `announce_and_await_names` (`src/daemon/mod.rs:365`), which runs
+  `announce_configured_presence` (a no-op while the host Steam client runs, see
+  [06](Architecture-06-Steam-Social)). On the session's first announce it then polls the
+  roster for up to `ANNOUNCE_NAME_WAIT` (5 s) until every friend has a persona name, so
+  the first `friends` call does not print nameless entries.
 
 ### 3.5 Background install tracking
 
@@ -280,20 +310,22 @@ started by *other* CLI invocations.
 
 ## 4. `client.rs`: How the CLI Talks to the Daemon
 
-`try_forward()` (`src/daemon/client.rs:21-27`) is the whole client entry point:
+`try_forward()` (`src/daemon/client.rs:27-33`) is the whole client entry point:
 
-1. `connect_or_spawn()` (`src/daemon/client.rs:30-42`): try `transport::connect()`. If no
+1. `connect_or_spawn()` (`src/daemon/client.rs:41-84`): try `transport::connect()`. If no
    daemon is listening, `spawn_daemon()` a detached `aurelia daemon` and poll
    `transport::connect()` up to `SPAWN_ATTEMPTS` (50) × `SPAWN_WAIT` (100 ms) ≈ 5 s. If
    still nothing, return `None` → caller runs locally.
-2. `forward(stream, argv)` (`src/daemon/client.rs:108-169`):
-   - Send the `Header { argv }` as a `C_HEADER` frame.
+2. `forward(stream, argv)` (`src/daemon/client.rs:199-270`):
+   - Send the `Header { argv, config_dir, cwd }` as a `C_HEADER` frame. `config_dir` is
+     this process's canonical config directory (`own_config_dir`), `cwd` its current
+     directory.
    - Spawn a task pumping local stdin → `C_STDIN`/`C_STDIN_EOF` frames. It is **aborted**
      once the command exits, so a command that never reads stdin doesn't block on a
-     no-EOF interactive stdin (`src/daemon/client.rs:126-149`, `:167`).
+     no-EOF interactive stdin (`src/daemon/client.rs:215-241`, `:268`).
    - Relay incoming `C_STDOUT`/`C_STDERR` frames to local stdout/stderr (flushing each chunk
      for correct interleaving), until the `C_EXIT` frame yields the exit code
-     (`src/daemon/client.rs:151-168`).
+     (`src/daemon/client.rs:244-267`).
 
 The connection is split into read/write halves with the writer behind an
 `Arc<Mutex<_>>` so the header write, the stdin pump, and the relay loop can share it.
@@ -304,16 +336,19 @@ The connection is split into read/write halves with the writer behind an
 
 | Item | Location | Notes |
 | --- | --- | --- |
-| `Header { argv }` | `src/daemon/mod.rs:35` | The request: the command's full argv |
-| `DAEMON: OnceLock<DaemonState>` | `src/daemon/mod.rs:43` | `Some` only in the daemon process |
-| `in_daemon()` | `src/daemon/mod.rs:117` | Distinguishes daemon vs. thin client |
-| `shared_restored_client()` | `src/daemon/mod.rs:277` | Shared-connection client (no logon) |
-| `shared_roster()` / `session_status()` / `force_reconnect()` | `src/daemon/mod.rs:295,343,352` | Used by `friends`, `login --health`, `login --reconnect` |
-| `run_server()` | `src/daemon/server.rs:68` (re-exported `src/daemon/mod.rs:31`) | Server entry |
-| `handle()` | `src/daemon/server.rs:182` | One forwarded command |
-| `client::try_forward()` | `src/daemon/client.rs:21` | Thin-client entry |
+| `Header { argv, config_dir, cwd }` | `src/daemon/mod.rs:37` | The request: the command's full argv, the client's config dir and cwd |
+| `own_config_dir()` / `config_dir_mismatch()` | `src/daemon/mod.rs:48,55` | Per-config-dir refusal check |
+| `DAEMON: OnceLock<DaemonState>` | `src/daemon/mod.rs:147` | `Some` only in the daemon process |
+| `in_daemon()` | `src/daemon/mod.rs:239` | Distinguishes daemon vs. thin client |
+| `shared_restored_client()` | `src/daemon/mod.rs:479` | Shared-connection client (no logon) |
+| `shared_roster()` / `session_status()` / `force_reconnect()` | `src/daemon/mod.rs:497,563,569` | Used by `friends`, `login --health`, `login --reconnect` |
+| `run_server()` | `src/daemon/server.rs:140` (re-exported `src/daemon/mod.rs:32`) | Server entry |
+| `handle()` | `src/daemon/server.rs:372` | One forwarded command |
+| `report_refusal()` | `src/daemon/server.rs:260` | Config-dir mismatch error, exit code 2 |
+| `client::try_forward()` | `src/daemon/client.rs:27` | Thin-client entry |
 | `write_frame` / `read_frame` | `src/daemon/proto.rs:25,43` | Protocol I/O |
-| `transport::{connect, Listener, endpoint}` | `src/daemon/transport.rs:111` | IPC endpoint |
+| `transport::{connect, Listener, endpoint}` | `src/daemon/transport.rs:9`, `:294` | IPC endpoint |
+| `transport::{config_dir_tag, config_tag_for, unix_endpoint_for, canonical}` | `src/daemon/transport.rs:14-61` | Per-config-dir endpoint naming |
 | `C_HEADER…C_EXIT` channel constants | `src/daemon/proto.rs:16-22` | Frame channels |
 
 **Cross-module interactions:**
@@ -325,7 +360,7 @@ The connection is split into read/write halves with the writer behind an
   client.
 - `src/main.rs:1468` / `src/main.rs:1483`: `login --health` / `--reconnect` call
   `daemon::session_status()` / `daemon::force_reconnect()`.
-- `src/daemon/server.rs:13` uses `crate::output::{OutChunk, OutputCtx, Stream}` to capture
+- `src/daemon/server.rs:12` uses `crate::output::{OutChunk, OutputCtx, Stream}` to capture
   and route the command's stdio over the socket.
 - `proc_admin::find_aurelia_processes()` (`src/main.rs:2895`, `:2923`): `daemon list`/`stop`.
 

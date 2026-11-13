@@ -57,13 +57,23 @@ background. Progress is delivered two ways simultaneously:
 1. Load config and library root: `load_launcher_config().await` → `cfg.steam_library_path`
    (`src/steam_client/install.rs:179-180`).
 2. Resolve display name + PICS `installdir` via `resolve_install_game_info`
-   (`src/steam_client/install.rs:181`, defined `manifests.rs:272`), falling back to a
-   sanitised name (`sanitize_install_dir`) when PICS has none.
-3. DLC routing (`src/steam_client/install.rs:187-220`): `resolve_dlc_parent` (`manifests.rs:209`)
+   (`src/steam_client/install.rs:235`, defined `manifests.rs:223`). The PICS value is
+   the trimmed `config/installdir`, kept only if it is one plain directory name
+   (`pics_section_installdir`, `manifests.rs:519`). An existing appmanifest for the app
+   in the target library whose `installdir` directory exists is remembered as
+   `existing_installdir`.
+3. DLC routing (`src/steam_client/install.rs:263-301`): `resolve_dlc_parent` (`manifests.rs:160`)
    decides whether `appid` is DLC. If so, content is targeted at the **base game's**
    `steamapps/common/<base installdir>` and registered in the **base game's** manifest, and
    the base game must already be installed or the install bails.
-4. `std::fs::create_dir_all(&install_dir)` (`src/steam_client/install.rs:222`).
+   For a base game, a missing PICS `installdir` is fetched once more with a PICS access
+   token (`retry_pics_installdir`, `manifests.rs:268`, via `pics_app_buffer_with_token`).
+   `choose_install_dir` (`src/steam_client.rs:682`) then picks the folder: an existing
+   install's `installdir` wins, the PICS value is used for a fresh install, and an
+   existing `App <appid>` placeholder is not reused without PICS. With neither, the
+   install **fails** with an error instead of guessing a folder from the game name
+   (`sanitize_install_dir` is no longer used here).
+4. `std::fs::create_dir_all(&install_dir)` (`src/steam_client/install.rs:304`).
 
 ### The 4-phase download pipeline
 
@@ -109,13 +119,16 @@ appmanifest (StateFlags=2) is written via `write_appmanifest`
   depot is **silently skipped** and the loop continues. A valid key is exactly 32 bytes
   (`src/steam_client/install.rs:552`). A short/zero key would decrypt chunks to garbage.
 - **Per-host CDN auth token**: `get_cdn_auth_token(app_id, depot_id, host)`
-  (`src/steam_client/install.rs:753`, defined `content.rs:117`). An empty token is normal
-  for many SteamPipe CDNs and is tolerated.
+  (defined `content.rs:156`), called per host by `cdn_servers` (`content.rs:49`). A failed
+  token request is logged and that host gets no token. An empty token is normal for many
+  SteamPipe CDNs and is tolerated.
 
 #### Phase 3: Chunks (fetch → decrypt → decompress → write)
 
 `download_depot_to_with_hosts` (`src/steam_client/install.rs`) walks the sorted host list in
-pools of `HOST_POOL_SIZE` (4). For each pool it fetches every host's CDN auth token, builds a
+pools of `HOST_POOL_SIZE` (4). For each pool it builds the server list with
+`SteamClient::cdn_servers` (one CDN auth token per host, then `cdn_pool` →
+`cdn_server_for`; the depot browser builds its CDN client the same way), builds a
 `steam_cdn::CDNClient::with_servers(pool)` and calls `CDNClient::download_depot`
 (`vendor/steam-cdn/src/cdn/mod.rs`). Only if that fails does it try the next pool. Before
 each pool it resets the depot's progress counters to their values when the depot started,
@@ -271,7 +284,9 @@ DLC install/enable state lives in the **base game's** appmanifest:
 | `LaunchInfo` / `LaunchTarget` | `src/steam_client.rs:150` / `:144` | Resolved launch entry consumed by the launch pipeline |
 | `should_keep_depot` | `src/steam_client.rs` | Platform match for depot selection (shared by install/estimate/import) |
 | `find_vdf_in_pics` / `parse_pics_product_info` | `src/steam_client.rs` | Binary-safe PICS VDF parsing → depot→manifest map |
-| `sanitize_install_dir` | `src/steam_client.rs` | Fallback install dir from a game name |
+| `sanitize_install_dir` | `src/steam_client.rs` | Folder name from a game name (update path when the install root has no name; no longer an install fallback) |
+| `choose_install_dir` | `src/steam_client.rs:682` | Install folder from existing manifest / PICS; errors instead of guessing |
+| `cdn_servers` / `cdn_pool` | `content.rs:49` / `:31` | Per-host auth tokens → `CDNServer` pool (install + depot browser) |
 | `write_appmanifest` / `enable_dlc_in_appmanifest` | `manifests.rs:324` / `:398` | ACF writers |
 | `CDNClient::download_depot` | `vendor/steam-cdn/src/cdn/mod.rs:121` | The byte-level transfer (phase 3) |
 
@@ -285,7 +300,7 @@ DLC install/enable state lives in the **base game's** appmanifest:
 | **config** | `src/config.rs` | `load_launcher_config()` (`src/config.rs:247`) → `LauncherConfig.steam_library_path` (`src/config.rs:78`) gives the default library root used by install/uninstall and as the final resolution fallback. `load_library_cache()` (`src/config.rs:272`) supplies display names. |
 | **library / local_library** | `src/library.rs`, `src/local_library.rs` | `crate::library::all_library_roots()` (`src/library.rs:228`) enumerates every Steam library (config + autodetect + `libraryfolders.vdf` + extra drives). It backs `appmanifest_path` (`manifests.rs:8`), `install_root_for_app` (`manifests.rs:39`) and the move/relink registration check (`manage.rs:156`). |
 | **relocate** | `src/relocate.rs` | File copy/move with progress (`move_dir_with_progress`, `dir_size`) and `libraryfolders.vdf` editing for `move_install`/`relink`. |
-| **steam-cdn (vendored)** | `vendor/steam-cdn/` | The CDN transfer crate. `CDNClient` is constructed in `install.rs:782`. |
+| **steam-cdn (vendored)** | `vendor/steam-cdn/` | The CDN transfer crate. `CDNClient` is constructed in `install.rs:703` (install) and `content.rs:81` (`browser_cdn_client`, depot browser). |
 | **launch** | `src/steam_client/launch.rs` | Reads the install layout this subsystem produced to decide what to run (see below). |
 
 ---
@@ -302,13 +317,14 @@ A future `umu-launcher` plan needs three things that this subsystem defines on d
     ├── appmanifest_<appid>.acf      # install record (StateFlags, installdir, buildid, InstalledDepots)
     ├── common/<installdir>/         # actual game files (decompressed chunks written here)
     │   └── steam_appid.txt          # used by probe_install_dir_by_appid as a fallback marker
-    ├── compatdata/<appid>/          # Proton prefix (created by the runner, moved/deleted with the game)
+    ├── compatdata/<appid>/          # Proton prefix, in the library holding the game (created by the runner, moved/deleted with the game)
     └── libraryfolders.vdf           # apps→library index, kept in sync on move/relink/import
 ```
 
-`installdir` comes from PICS appinfo `common.installdir`
-(`resolve_install_game_info`, `manifests.rs:272`). DLC files land in the **base** game's
-`common/<base installdir>` (`install.rs:205`).
+`installdir` comes from PICS appinfo `config/installdir`
+(`resolve_install_game_info`, `manifests.rs:223`, retried with a PICS access token when
+missing), or from an existing install's appmanifest (`choose_install_dir`). DLC files land
+in the **base** game's `common/<base installdir>` (`install.rs:263-286`).
 
 ### Resolving an app's install location
 

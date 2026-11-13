@@ -12,7 +12,10 @@ without a client login.
 > **Market eligibility.** Wallet and market features require the account to be eligible for
 > the Steam Community Market: Steam mandates the Steam Guard Mobile Authenticator enabled for
 > 15+ days (and no recent new-device holds). Ineligible accounts get a clear error rather than
-> data. (Buying/selling are not implemented yet.)
+> data. When Steam sends an eligible account through its market eligibility check first,
+> Aurelia passes the check and retries the request once. If Steam sends it to the login page
+> instead, the error asks you to run `aurelia login --reconnect`. (Buying/selling are not
+> implemented yet.)
 
 ## `inventory`
 

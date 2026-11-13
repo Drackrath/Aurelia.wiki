@@ -36,10 +36,12 @@ aurelia steam-runtime install                       # install Steam into the mas
 aurelia config game <APP_ID> --steam-runtime on     # opt a game into using it at launch
 ```
 
-The runner value is an **installed runtime name** (as shown by `aurelia proton list`) or an
-**absolute path** to a Wine build. A Proton runtime is accepted: Aurelia uses the bare
-Wine bundled inside it (`files/bin/wine64`) automatically, never `proton run`. If you have
-no runtime yet, install one first with `aurelia proton install <NAME>`.
+The runner value is an **installed runtime name** (as shown by `aurelia proton list`) or a
+**path** to a Wine build. A relative path (anything containing `/`) is resolved against the
+folder you ran the command in and saved as an absolute path. A Proton runtime is accepted:
+Aurelia uses the bare Wine bundled inside it (`files/bin/wine64`) automatically, never
+`proton run`. If you have no runtime yet, install one first with
+`aurelia proton install <NAME>`.
 
 ## Steam integration policy
 
@@ -52,6 +54,9 @@ Family-Shared games) resolves **where** the Steam client comes from from a polic
 | `auto` (default) | Prefer the **host** Steam client when one is installed. Otherwise fall back to the **in-Wine** Steam runtime. |
 | `on` | **Always** use the in-Wine Steam runtime, even if a host Steam client exists. |
 | `off` | **Host** Steam only, never the in-Wine runtime. |
+
+On Linux, "installed" means a real Steam client is found, not just a leftover Steam folder.
+See [Which host Steam](Usage-Launching#play) under `play`.
 
 ```bash
 aurelia config steam-runtime-policy on         # global default: always use the in-Wine runtime

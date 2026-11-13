@@ -57,8 +57,17 @@ into a folder under `userdata`. Supported tokens:
 - **Windows:** `%WinMyDocuments%`, `%WinAppDataLocal%`, `%WinAppDataLocalLow%`,
   `%WinAppDataRoaming%`, `%WinSavedGames%`, `%GameInstall%`.
 - **Linux:** `%LinuxHome%`, `%LinuxXdgDataHome%`, `%LinuxXdgConfigHome%`, `%GameInstall%`.
-  (`%Win*%` tokens belong to a game's Proton prefix, which this layer doesn't track yet, so
-  they're skipped on Linux.)
+  When the game runs its Windows build through Proton, `%Win*%` tokens resolve inside the
+  prefix the game runs in, normally
+  `steamapps/compatdata/<APP_ID>/pfx/drive_c/users/steamuser/…` in the library the game is
+  installed in. When it runs a native Linux build, `%Win*%` tokens are
+  skipped unless the app remaps them (see below).
+
+Which build counts follows the same choice as [`play`](Usage-Launching#play) (installed
+build, `config game --platform`, a pinned Proton version). Steam's per-OS **root overrides**
+for that OS are applied, so a game whose Windows save path Steam maps to a Linux folder for
+the Linux build is synced from the right place. The `{64BitSteamID}` and `{Steam3AccountID}`
+placeholders in save paths are filled in with the signed-in account's ids.
 
 Token-less filenames are classic `ISteamRemoteStorage` files and live under the `--path`
 directory (default `<appid>/remote`). `%GameInstall%` resolves against the game's install
@@ -84,7 +93,9 @@ aurelia cloud sync 1245620 --resolve local # on conflict, keep the on-disk copy
 aurelia cloud sync 1245620 --json
 ```
 
-> Not yet handled: per-OS `ufs/rootoverrides` remapping, and `%Win*%` tokens on Linux/Proton.
+**Network errors.** A file download or upload that fails on a connection error, a timeout,
+or an HTTP 429 or 5xx answer is retried up to three times, waiting 2, 4 and 8 seconds. A
+stalled transfer times out instead of hanging the sync.
 
 ## `cloud list`
 

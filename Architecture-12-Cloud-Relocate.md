@@ -36,11 +36,13 @@ they are driven by `SteamClient` methods and `main.rs` commands.
 | `SyncOutcome` | `src/cloud_sync.rs:64` | Result of `sync`: `downloaded`, `uploaded` (filename lists) and `conflicts`. `has_conflicts()` at `:72`. |
 | `BaselineEntry` | `src/cloud_sync.rs:79` | One file's last in-sync fingerprint: `hash`, `timestamp`, `size`. |
 | `SyncBaseline` | `src/cloud_sync.rs:90` | Per-app map `filename → BaselineEntry`, the **remote cache** that lets a one-sided change be told from a true divergence. Persisted as JSON (see 2.5). |
-| `UfsSaveSpec` | `src/cloud_sync.rs:160` | One Auto-Cloud `ufs/savefiles` rule: `root` token, `path`, `pattern` glob, `recursive`. Used to discover not-yet-uploaded local saves. |
-| `CloudPathResolver` | `src/cloud_sync.rs:176` | Maps cloud filenames → real OS paths (see 2.6). Holds `remote_root` and optional `install_dir`. |
+| `UfsSaveSpec` | `src/library/cloud_sync.rs:229` | One Auto-Cloud `ufs/savefiles` rule: `root` token, `path`, `pattern` glob, `recursive`. Used to discover not-yet-uploaded local saves. |
+| `UfsRootOverride` | `src/library/cloud_sync.rs:238` | One `ufs/rootoverrides` rule: `root` token, `os` + `os_compare` (`=` default, or `!=`), `use_instead` token, `add_path`, and `path_transforms` (`find`/`replace` pairs). `applies_to(target_os)` matches the OS case-insensitively. |
+| `UfsConfig` | `src/library/cloud_sync.rs:267` | An app's UFS section: `savefiles: Vec<UfsSaveSpec>` + `root_overrides: Vec<UfsRootOverride>`. |
+| `CloudPathResolver` | `src/library/cloud_sync.rs:285` | Maps cloud filenames → real OS paths (see 2.6). Holds `remote_root`, optional `install_dir` and `wine_prefix`, the root overrides for the target OS, and an optional Steam ID for path placeholders. |
 | `PlannedAction` | `src/cloud_sync.rs:337` (private) | `Skip` / `Download` / `Upload` / `Conflict`: the per-file decision. |
 | `LocalInfo` | `src/cloud_sync.rs:350` (private) | On-disk facts about a save: `hash`, `size`, `timestamp`. |
-| `CloudClient` | `src/cloud_sync.rs:457` | The RPC client: a `steam_vent` `Connection`, the `steam_id`, and a `reqwest::Client` for the HTTP blob transfers. |
+| `CloudClient` | `src/library/cloud_sync.rs:676` | The RPC client: a `steam_vent` `Connection`, the `steam_id`, and a `reqwest::Client` for the HTTP blob transfers. `new` (`:788`) sets the connection's RPC timeout to `CLOUD_RPC_TIMEOUT` (30 s) and builds the HTTP client with `cloud_http_client` (20 s connect, 60 s read timeout). |
 
 ### 2.2 Enumerate / Download / Upload (RPC layer)
 
@@ -50,8 +52,8 @@ plus a follow-up HTTP transfer to Steam's CDN-style blob endpoints.
 | Operation | Method | RPC(s) |
 |-----------|--------|--------|
 | Enumerate | `get_file_list` `src/cloud_sync.rs:477` | `Cloud.EnumerateUserFiles` (`extended_details=true`) → `Vec<CloudFileEntry>`. |
-| Download | `download_file` `src/cloud_sync.rs:686` | `Cloud.ClientFileDownload` returns host/path/headers, then an HTTP `GET` (`cloud_transfer_url` + `build_header_map`) fetches the bytes. |
-| Upload | `upload_file` `src/cloud_sync.rs:729` | `Cloud.ClientBeginFileUpload` → per-block HTTP `PUT`/`POST` of each `block_request` slice → `Cloud.ClientCommitFileUpload`. Verifies `file_committed()` and errors otherwise (`:813`). |
+| Download | `download_file` `src/library/cloud_sync.rs:1086` | `Cloud.ClientFileDownload` returns host/path/headers, then an HTTP `GET` (`cloud_transfer_url` + `build_header_map`) fetches the bytes. |
+| Upload | `upload_file` `src/library/cloud_sync.rs:1151` | `Cloud.ClientBeginFileUpload` → `upload_blocks` (`:1211`): per-block HTTP `PUT`/`POST` of each `block_request` slice → `Cloud.ClientCommitFileUpload`. Verifies `file_committed()` and errors otherwise. |
 
 `upload_file` SHA-1s the payload, sends `file_size`, `raw_file_size`, `file_sha`,
 `time_stamp`/`filename` in the begin request, honours `block_offset`/`block_length`
@@ -59,9 +61,26 @@ and `explicit_body_data` for chunked uploads, and maps `http_method()` 1→PUT, 
 `cloud_transfer_url` (`:826`) rejects the empty host/path Steam returns when a
 transfer slot is unavailable.
 
-`download_to` (`:648`) and `upload_from` (`:671`) are the file-level wrappers used by
+`download_to` (`:1044`) and `upload_from` (`:1071`) are the file-level wrappers used by
 `sync`: `download_to` creates parent dirs, writes the body, then **stamps the mtime**.
 `upload_from` reads the bytes and calls `upload_file` with the local mtime.
+
+**Retries and timeouts.** HTTP transfers go through `retry_transfer(what, delays, op)`
+(`:763`), which retries a failed attempt after each delay in `TRANSFER_BACKOFF`
+(2 s, 4 s, 8 s, so up to four attempts) but only for transient failures:
+`transfer_failure` classifies the first `reqwest::Error` in the chain, and `is_transient`
+accepts connect errors, timeouts, body/decode errors and HTTP 429/5xx. Anything else fails
+at once. Each attempt is logged with its number.
+
+- `download_to` retries the whole `download_file`, so every attempt asks
+  `Cloud.ClientFileDownload` for a fresh signed URL.
+- `upload_blocks` retries each block on its own URL. A block's request timeout is
+  `upload_deadline(len)`: the size at a 32 KiB/s floor rate, at least 60 s.
+- `upload_file` always sends `Cloud.ClientCommitFileUpload`, with
+  `transfer_succeeded` set to whether all blocks went through, then returns the block
+  error (if any) before checking `file_committed()`.
+- `http_error` strips the URL from `reqwest` errors so signed transfer URLs never reach
+  logs or error messages.
 
 ### 2.3 The sync algorithm: down then up
 
@@ -73,7 +92,7 @@ Steps in `sync`:
 
 1. **Enumerate** the cloud file list into `remote_map: HashMap<filename, CloudFileEntry>` (`:547`).
 2. **Build the candidate set**: every cloud filename, *plus* local saves found by
-   `discover_local_saves` (`:216`) from the `UfsSaveSpec`s that aren't in the cloud
+   `discover_local_saves` (`:403`) from the `UfsSaveSpec`s that aren't in the cloud
    yet (so first-time uploads are included) (`:556`–`:563`).
 3. **Load the baseline** for this app (`SyncBaseline::load`, `:565`).
 4. For each candidate name, resolve its local path (`local_only` map for discovered
@@ -130,19 +149,29 @@ detection, never a crash.
 
 Auto-Cloud filenames embed the real save root as a leading `%Token%`, e.g.
 `%WinAppDataLocalLow%SadSocket/9Kings/save.json`. `CloudPathResolver::resolve`
-(`src/cloud_sync.rs:191`) splits that token (`split_root_token`, `:278`) and resolves
-it to an OS directory via `resolve_root_token`. Classic ISteamRemoteStorage names carry
+(`src/library/cloud_sync.rs:361`) splits that token (`split_root_token`, `:472`) and
+resolves it to an OS directory via `resolve_root` (`:376`), then applies the token's path
+transforms to the rest of the name (`transform_path`, `:330`). Classic ISteamRemoteStorage names carry
 no token and resolve under `remote_root` (`userdata/<accountid>/<appid>/remote`).
 
 `resolve_root_token` is platform-split:
 
 | Platform | Tokens (`src/cloud_sync.rs`) |
 |---|---|
-| Windows (`:300`) | `GameInstall`, `WinMyDocuments`/`WinDocuments`, `WinAppDataLocal`, `WinAppDataLocalLow`, `WinAppDataRoaming`, `WinSavedGames` |
-| Non-Windows (`:320`) | `GameInstall`, `LinuxHome`, `LinuxXdgDataHome`, `LinuxXdgConfigHome`. `%Win*%` tokens → `None` (Proton-prefix paths aren't tracked here, so the file is skipped with a warning) |
+| Windows (`:502`) | `GameInstall`, `WinMyDocuments`/`WinDocuments`, `WinAppDataLocal`, `WinAppDataLocalLow`, `WinAppDataRoaming`, `WinSavedGames` |
+| Non-Windows (`:528`) | `GameInstall`, `LinuxHome`, `LinuxXdgDataHome`, `LinuxXdgConfigHome`. `%Win*%` tokens resolve inside the wine prefix (`drive_c/users/steamuser/...`) set with `with_wine_prefix`. With no prefix they → `None` and the file is skipped with a warning |
 
-`join_relative` (`:286`) drops empty/`.`/`..` components so a crafted cloud filename
-can't escape the base directory. `default_cloud_root` (`:850`) builds
+**Root overrides.** `with_root_overrides(overrides, target_os)` keeps only the
+`ufs/rootoverrides` rules that apply to the OS the game runs as (`"windows"` or
+`"linux"`). For an overridden token, `resolve_root` resolves `use_instead` (or the token
+itself) and appends `add_path`. `with_steam_id` enables `substitute_ids`, which fills
+`{64BitSteamID}` and `{Steam3AccountID}` placeholders in `add_path` and in save-rule
+paths. `discover_local_saves` searches `base + transform_path(spec.path)` but builds the
+cloud name from the untransformed, normalized `spec.path` (`normalize_rel`), so uploaded
+names match what Steam expects.
+
+`join_relative` (`:488`) drops empty/`.`/`..` components so a crafted cloud filename
+can't escape the base directory. `default_cloud_root` (`:1393`) builds
 `~/.local/share/Steam/userdata/<accountid>/<appid>`. The launch flow appends `remote`
 for the classic root (`src/steam_client/launch.rs:108`).
 
@@ -207,17 +236,22 @@ require Steam not be running during the operation.
 
 | Caller | Calls | Files |
 |---|---|---|
-| `SteamClient::play_game` | `CloudClient::{new,sync_down,sync_up}`, `CloudPathResolver::new`, `default_cloud_root`, `fetch_ufs_save_specs` | `src/steam_client/launch.rs:96`–`181` → `src/cloud_sync.rs` |
-| `SteamClient::cloud_client` | `CloudClient::new` | `src/steam_client/client.rs:70` |
-| `fetch_ufs_save_specs` | `ufs_save_specs_from_section` | `src/steam_client/library.rs:303` → `src/steam_client.rs:1064` |
-| `cmd_cloud_sync` / `cmd_cloud_list` | `CloudClient::sync`, `default_cloud_root`, `CloudPathResolver::new`, `get_file_list` | `src/main.rs:4153`, `:4263` |
+| `SteamClient::play_game` | `CloudClient::{new,sync_down,sync_up}`, `CloudPathResolver::{new,with_wine_prefix,with_root_overrides,with_steam_id}`, `default_cloud_root`, `fetch_ufs_config`, `game_save_prefix` | `src/steam_client/launch.rs:403`–`556` → `src/library/cloud_sync.rs` |
+| `SteamClient::cloud_client` | `CloudClient::new` | `src/steam_client/client.rs:107` |
+| `fetch_ufs_config` | `ufs_config_from_section` → `ufs_save_specs_from_section` + `ufs_root_overrides_from_section` | `src/steam_client/library.rs:253` → `src/steam_client.rs:1942`, `:1871`, `:1900` |
+| `cmd_cloud_sync` / `cmd_cloud_list` | `CloudClient::sync`, `default_cloud_root`, `CloudPathResolver::new`, `fetch_ufs_config`, `cloud_target_os`, `get_file_list` | `src/commands/cloud.rs:9`, `:216`, `:247` |
 | `CloudResolve` → `ConflictPolicy` | enum conversion | `src/main.rs:652` |
 | `SteamClient::move_install` | `relocate::{dir_size,move_dir_with_progress,find_libraryfolders_vdf,update_libraryfolders_apps}` | `src/steam_client/manage.rs:164`–`236` → `src/relocate.rs` |
 | `relink_install` / `import_install` | `update_libraryfolders_for` (wraps `relocate`) | `src/steam_client/manage.rs:282`, `:328`, `src/steam_client.rs:749` |
 
 `UfsSaveSpec`s are parsed from the app's PICS appinfo `ufs/savefiles` section by
-`ufs_save_specs_from_section` (`src/steam_client.rs:1064`): each rule's `root`, `path`,
-`pattern`/`recursive` come straight from the VDF, then feed `discover_local_saves`.
+`ufs_save_specs_from_section` (`src/steam_client.rs:1871`): each rule's `root`, `path`,
+`pattern`/`recursive` come straight from the VDF (`recursive` accepts a string `"1"` or an
+integer via `vdf_flag`), then feed `discover_local_saves`. `ufs/rootoverrides` entries are
+parsed by `ufs_root_overrides_from_section` (`:1900`, entries without a `root` are
+skipped). `cmd_cloud_sync` decides the target OS like `play` would (`cloud_target_os`:
+the selected launch entry's target, honouring the game's platform preference and forced
+Proton; Windows by default) and passes the wine prefix only for a Windows target.
 
 ---
 
@@ -233,10 +267,12 @@ Sequence inside `play_game`:
 1. `cloud_enabled = launcher_config.enable_cloud_sync && !self.is_offline()`
    (`launch.rs:96`). Gate: config flag (`src/config.rs:87`/`:139`, default `true`) and
    online status.
-2. **Pre-launch (`sync_down`)**: `launch.rs:117`. Builds a `CloudClient` and a
-   `CloudPathResolver` (`remote_root = default_cloud_root(...).join("remote")`,
-   `install_dir = app.install_path`), runs `sync_down`, then fetches the UFS specs for
-   later. **Conflict-safe and best-effort:** a divergent save is left untouched and a
+2. **Pre-launch (`sync_down`)**: `launch.rs:403`–`478`. Builds a `CloudClient`, fetches
+   the app's `UfsConfig` (best-effort, empty on error) and builds a `CloudPathResolver`
+   (`remote_root = default_cloud_root(...).join("remote")`, `install_dir =
+   app.install_path`, the Proton prefix from `game_save_prefix` only when the game runs
+   under Proton, the root overrides for `windows` or `linux`, and the account's Steam
+   ID), runs `sync_down`, and keeps `ufs.savefiles` for the upload pass. **Conflict-safe and best-effort:** a divergent save is left untouched and a
    warning logged. A sync error is logged and launch continues. The game runs against
    whatever is currently on disk.
 3. **Spawn**: `launch.rs:133`. `spawn_windows_native` or `spawn_game_process` (the

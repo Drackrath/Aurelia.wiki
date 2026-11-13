@@ -90,6 +90,10 @@ AURELIA_NO_DAEMON=1 RUST_LOG=debug aurelia play 1245620
 Retries of rate-limited or failed web requests are logged as warnings, so they show up
 without `-v`.
 
+Status messages from the launch runners (for example the in-Wine Steam runtime's start-up
+progress) are logs as well. They go to stderr at the matching level and never to stdout, so
+`play --json` prints only JSON on stdout.
+
 A launched game's own output is not printed to the terminal. Each launch saves it under
 `~/.config/Aurelia/logs/`: a native game's stdout/stderr go to the launch's session folder
 (`<session>/stdout.log`, `stderr.log`), and Proton/Wine's stderr goes to

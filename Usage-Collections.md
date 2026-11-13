@@ -17,14 +17,15 @@ Collections come in two kinds:
   `remove`, and `delete` refuse to touch a dynamic collection.
 
 The built-in **`favorite`** and **`hidden`** collections can have games added/removed but
-**cannot be deleted**.
+**cannot be deleted**. You can add to them even before your first `pull`.
 
 > [!CAUTION]
 > `push` and `sync` **write to your real Steam cloud account** and change the collections you
 > see in the Steam client on every device. They ask for confirmation first. Pass `--yes` to
 > skip the prompt. In `--json` mode there is no prompt, so `--yes` is **required**. `pull` and
-> all local edits are safe. If a `push` is rejected because your local copy is stale, run
-> `aurelia collections pull` first, then push again.
+> all local edits are safe. `push` refuses to run until you have pulled at least once (see
+> [below](#collections-push--sync)). If a `push` is rejected because Steam has newer
+> collections, run `aurelia collections pull` first, then push again.
 
 Every subcommand honors the global `--json` flag.
 
@@ -70,9 +71,14 @@ aurelia collections remove "RPGs" 730
 
 ## `collections pull`
 
-Download your collections from Steam and **merge** them into the local store: memberships are
-unioned per collection, brand-new remote collections are added, and remote deletions are
-applied. Requires a logged-in session (`aurelia login`). Safe: it never writes to Steam.
+Download your collections from Steam and **merge** them into the local store. Steam's version
+wins, except for games you added or removed locally since your last `push`: those keep your
+local change, so a pull never undoes an edit you haven't pushed yet. Brand-new remote
+collections are added and remote deletions are applied. Requires a logged-in session
+(`aurelia login`). Safe: it never writes to Steam.
+
+The first `pull` after updating from an older Aurelia treats every game whose membership
+differs from Steam as a local edit, so nothing you changed offline is lost.
 
 ```bash
 aurelia collections pull
@@ -83,11 +89,24 @@ aurelia collections pull --json
 
 `push` uploads every local collection to your Steam account. `sync` does a `pull` (to merge in
 any remote changes) followed by a `push`. Both **mutate your real Steam library** and require
-confirmation or `--yes`.
+confirmation or `--yes`. If the upload would delete collections from Steam, the prompt says
+how many.
+
+`push` refuses to upload a local store that was never pulled from Steam, because it would
+replace your Steam collections with only what you made offline. Run `aurelia collections pull`
+(or use `sync`) first, or pass `--force` to upload anyway.
+
+| Option | Description |
+| --- | --- |
+| `-y, --yes` | Skip the confirmation prompt. Required in `--json` mode. |
+| `--force` | `push` only: upload even if the local store was never pulled. |
+
+Edits you make while a push is uploading are kept and go out with the next push.
 
 ```bash
 aurelia collections push            # prompts: "About to upload N collection(s)… Continue? [y/N]"
 aurelia collections push --yes      # skip the prompt
+aurelia collections push --yes --force  # first upload without a pull
 aurelia collections sync --yes      # reconcile both sides
 aurelia collections push --yes --json
 ```

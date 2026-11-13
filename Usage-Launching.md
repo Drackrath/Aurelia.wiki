@@ -36,6 +36,12 @@ Platform behavior:
   The launch entry is chosen by the **installed depot**: Aurelia picks the executable that
   actually exists on disk, so a game installed as a native Linux build runs natively even if
   `--proton` is passed.
+  A Windows build's Proton prefix (`steamapps/compatdata/<appid>`) lives in the Steam
+  library the game is installed in, as with Steam itself. If an older Aurelia already made a
+  prefix for that game in the configured library, the launch warns with both paths:
+  move the old folder to the new location to keep its saves.
+- **`steam_appid.txt`:** Aurelia writes a `steam_appid.txt` with the app id into the game's
+  folder only when none exists. A file the game ships with is never replaced.
 
 Steam integration (`--steam`):
 
@@ -52,6 +58,15 @@ Steam integration (`--steam`):
   The in-Wine fallback requires the runtime to be installed first
   (`aurelia steam-runtime install`). If neither a host Steam nor the in-Wine runtime is
   available, the launch runs standalone and DRM-protected games will not start.
+
+  **Which host Steam.** On Linux a host Steam counts as installed only when a real client is
+  there: `steam` on `PATH`, a Steam folder with `steam.sh` or `ubuntu12_32/steam`, or the
+  Flatpak `com.valvesoftware.Steam`. A leftover folder that only holds `steamapps` doesn't
+  count, so `auto` falls back to the in-Wine runtime instead. With several Steam installs
+  (native, Flatpak, Snap), Aurelia uses the one you signed in to most recently. To start it,
+  Aurelia runs `flatpak run com.valvesoftware.Steam` for a Flatpak install, otherwise `steam`
+  from `PATH`, otherwise the install's own `steam.sh`. It never runs `steam.sh` from inside a
+  Flatpak or Snap folder.
 
 Required for Steamworks online features and for **Family-Shared** games (where `--steam` is
 forced on).

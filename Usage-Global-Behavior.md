@@ -15,7 +15,7 @@
   | (none) | Warnings and errors only. |
   | `-v` | Aurelia's progress and debug logs (session restore, library fetch, cloud sync, launch steps). |
   | `-vv` | Also the Steam networking stack (`steam-vent`) at debug, with log target names. |
-  | `-vvv` | Everything, at trace. |
+  | `-vvv` | Everything at trace, except `steam-vent`, which stays at debug so login tokens never reach the log. |
 
   This is the way to diagnose a command that appears to **hang**: the last line printed
   shows which step is stuck (typically a Steam CM connection or RPC). Commands forwarded to
@@ -59,7 +59,9 @@
   (exit code 75) and, when the server said, `retry_after_seconds`.
 - **Library discovery:** Installed games are detected across **all** Steam libraries,
   including secondary libraries on other drives (e.g. `F:\SteamLibrary`) even if they are
-  not listed in `libraryfolders.vdf`.
+  not listed in `libraryfolders.vdf`. When a new config is created and several Steam installs
+  exist (native, Flatpak, Snap), the default library (`steam_library_path`) is the install
+  you signed in to most recently. An existing config keeps its library.
 - **Unsafe directory names:** Aurelia never creates, moves, relinks or deletes an install
   directory whose name could leave `steamapps/common` (an empty name, `.`, `..`, or anything
   with a path separator). An install whose `installdir` would be unsafe is placed in `_`.
@@ -70,7 +72,13 @@
 - **Config location:** Aurelia stores its session, config, caches and launch logs under
   `~/.config/Aurelia` by default. Set **`AURELIA_CONFIG_DIR`** to relocate them, useful for
   an embedding driver (e.g. Heroic) that needs Aurelia's state isolated from a user's
-  standalone install.
+  standalone install. Each config folder gets its own [session daemon](Usage-Session-Daemon),
+  so the two never share a Steam session.
+- **Relative paths:** Path arguments such as `--library`, `move <LIBRARY>`, `play --script`,
+  `cloud sync --path` or `config game --launch-script` may be relative. They are resolved
+  against the folder you ran `aurelia` in, also when the command runs in the session daemon.
+  A `--proton` or `config steam-runtime-runner` value counts as a path only when it contains
+  a `/` (or `\`); a plain runtime name is kept as is.
 - **`AURELIA_CDN_CONCURRENCY`:** how many chunk requests a depot download keeps in flight
   (default 16, clamped to 1–64). See
   [Download behaviour](Usage-Installation-and-Maintenance#download-behaviour).

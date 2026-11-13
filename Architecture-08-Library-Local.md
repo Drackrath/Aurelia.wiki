@@ -1,13 +1,15 @@
 # 08. Library, Local Install Scanning & CM Server List
 
 This page documents the three modules that build Aurelia's view of a user's Steam
-games and the connection endpoints used to reach Steam:
+games and the connection endpoints used to reach Steam, plus the local collections
+store:
 
 | Module | File | Responsibility |
 | --- | --- | --- |
 | Library abstraction | `src/library.rs` | Merge the *owned* (account-licensed) library with what is *installed on disk*, produce the data behind `aurelia list`, and filter Steam tooling. |
 | Local install scanner | `src/local_library.rs` | Discover owned games from the **Steam client's own on-disk caches** when Aurelia has no network session. |
 | CM server list | `src/cm_list.rs` | Resolve the list of Steam **Connection Manager** (CM) endpoints to dial for the binary Steam protocol. |
+| Library collections | `src/library/collections.rs` | Local working copy of Steam library collections and its pull/push sync (see [§7](#7-librarycollectionsrs-local-collections-store)). |
 
 > Note on naming: `library.rs` contains *both* the higher-level merge/filter logic
 > **and** the on-disk appmanifest/`libraryfolders.vdf` scanner. `local_library.rs`,
@@ -291,9 +293,12 @@ Prefix resolution is **not** in these three modules. It is `utils::steam_winepre
 (`src/utils.rs:1225`):
 
 - **Per-game prefix** (`SteamPrefixMode::PerGame` / `use_shared_compat_data`):
-  `<steam_library_path>/steamapps/compatdata/<app_id>/pfx` (`src/utils.rs:1244-1249`).
-  This is the standard Steam/Proton layout and the natural `WINEPREFIX` for umu
-  (umu typically manages `compatdata/<id>/pfx`).
+  `<game library>/steamapps/compatdata/<app_id>/pfx` via `proton_compat_prefix` →
+  `game_compat_data_dir` (`src/core/utils.rs:2093`, `:2102`). The library is the one
+  holding the game's appmanifest (`game_library_root`: the install path's library first,
+  then a search of the configured library, Steam roots and `libraryfolders.vdf` paths,
+  else `steam_library_path`). This is the standard Steam/Proton layout and the natural
+  `WINEPREFIX` for umu (umu typically manages `compatdata/<id>/pfx`).
 - **Shared/master prefix**: `resolve_master_wineprefix()` (`src/utils.rs:1251`), backed by
   `get_master_steam_config().wine_prefix` (`src/utils.rs:869`).
 
@@ -313,6 +318,43 @@ mode). The launch pipeline calls it in `prepare_prefix`
 | umu input | Where to get it |
 | --- | --- |
 | `STORE=steam`, game files / exe cwd | `LibraryGame.install_path` ← `scan_installed_app_info` (`src/library.rs:87`) |
-| `WINEPREFIX` | `utils::steam_wineprefix_for_game` (`src/utils.rs:1225`): `compatdata/<app_id>/pfx` in per-game mode |
+| `WINEPREFIX` | `utils::steam_wineprefix_for_game` (`src/utils.rs:1225`): `compatdata/<app_id>/pfx` in the game's own library in per-game mode |
 | `GAMEID` / app id | `LibraryGame.app_id` |
 | native vs Proton decision | `LibraryGame.platform` (`src/models.rs:221`) |
+
+---
+
+## 7. `library/collections.rs`: Local Collections Store
+
+Steam keeps library collections in the CloudConfigStore `user-collections` namespace,
+one `user-collections.<id>` entry per collection. Aurelia edits a local working copy,
+`config_dir()/collections.json` (`CollectionsStore`, `src/library/collections.rs:151`),
+offline, and only `pull`/`push`/`sync` talk to Steam (`download_collections` /
+`upload_collections` in `src/steam_client/collections.rs`).
+
+| Item | Line | Role |
+| --- | --- | --- |
+| `Collection` | `:48` | `id`, `name`, `added`/`removed` app ids, opaque `filter_spec` (dynamic), `deleted` tombstone, and `pending`: app ids edited locally since the last push |
+| `CollectionsStore` | `:151` | `namespace_version`, `collections`, `format` (`STORE_FORMAT` = 1; 0 predates `pending`) and `synced` (set after any pull or push) |
+| `CollectionsStore::edit` | `:207` | Load, apply a closure, save, under the process-wide `STORE_LOCK`. Every offline command (`create`/`delete`/`rename`/`add`/`remove`) goes through it; it is never held across a network call |
+| `set_membership` | `:337` | Shared body of `add`/`remove`: moves ids between `added`/`removed` and records them in `pending`. A missing built-in (`favorite`/`hidden`) is created on first use (`resolve_or_create_builtin`) |
+| `has_remote_baseline` / `check_push_allowed` | `:374`, `:384` | A store counts as synced if `synced` is set or `namespace_version > 0`. A push from a never-pulled store is refused unless `force` |
+| `pending_deletions` | `:379` | Number of tombstoned collections, shown as a warning in the push/sync confirmation (`cloud_write_prompt`, `src/commands/common.rs`) |
+| `pull` / `push` / `sync` | `:508`, `:522`, `:550` | Return the saved store instead of mutating a caller's copy |
+
+**Pull** (`apply_remote`, `:395`): remote wins for `name`/`filter_spec` and for every app
+id that is not pending. For a pending id the local `added`/`removed` state is kept, so an
+offline edit survives a pull until it is pushed. A legacy store (`format < 1`) first gets
+its pending set seeded from local explicit entries that differ from the remote
+(`seed_pending`). The pull then sets `namespace_version`, `format` and `synced`.
+
+**Push** (`push(client, force)`): loads the store under the lock, checks
+`check_push_allowed(force)`, snapshots every pending id with its current membership
+(`push_snapshot`), and uploads. A version conflict becomes "Steam has newer collections;
+run `aurelia collections pull` first" (`upload_error`). Afterwards the store is
+**reloaded** under `edit` and `finish_push` clears only the pending entries whose state
+still matches the snapshot, so edits made during the upload stay pending. Pushed
+tombstones are dropped. `sync` is `pull` then `push(client, false)`, since the pull just
+set the baseline. `collections push --force` (`src/cli.rs`) passes `force` through
+`cmd_collections_push`, which also checks the guard before asking for confirmation.
+

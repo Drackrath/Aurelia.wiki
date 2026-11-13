@@ -13,8 +13,9 @@ aurelia config show
 
 ## `config protons`
 
-List detected Proton/Wine runtimes, both Steam-managed runtimes and custom ones under
-`compatibilitytools.d`. (See also [`proton list`](Usage-Proton-and-Wine-Runtimes#proton-list), which adds runtimes
+List detected Proton/Wine runtimes, both Steam-managed runtimes (from every Steam library)
+and custom ones under `compatibilitytools.d`. Folders without a runnable launcher are
+skipped. (See also [`proton list`](Usage-Proton-and-Wine-Runtimes#proton-list), which adds runtimes
 available to **download**.)
 
 ```bash
@@ -23,7 +24,7 @@ aurelia config protons
 
 ## `config presence`
 
-View or set the Steam **presence** the session daemon announces so it can sync your friends
+View or set the Steam **presence** Aurelia announces so it can sync your friends
 list and receive chat (see [Friends & chat](Usage-Friends-and-Chat)). Run with no argument to print
 the current value.
 
@@ -34,10 +35,11 @@ aurelia config presence [online|offline] [--json]
 | Value | Meaning |
 | --- | --- |
 | `offline` (default) | An **invisible** presence: you appear offline to friends, but the daemon still receives your friends list and incoming messages. |
-| `online` | You appear **online** to friends while the daemon is running. |
+| `online` | You appear **online** to friends while the daemon is running, once a friends or chat command has announced it. |
 
-The setting is read when the daemon establishes its session, so after changing it **restart
-the daemon** for it to take effect (`aurelia daemon stop`, or `aurelia kill`). The `--json`
+The setting is read each time a command announces the presence (`friends`, `user`,
+`chat open`, …), so a change takes effect with the next such command. Nothing is announced
+while the Steam client runs on the same machine, see [Friends & chat](Usage-Friends-and-Chat). The `--json`
 output is `{ "chat_presence": "online"|"offline" }`.
 
 ```bash

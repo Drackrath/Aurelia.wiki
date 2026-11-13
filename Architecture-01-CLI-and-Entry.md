@@ -232,8 +232,16 @@ mask the password, as forwarding would echo it), plus `kill` and `daemon stop|li
 (manage local OS processes and must never forward to a daemon they may terminate).
 `login --json`/`--health`/`--reconnect` still forward.
 
-**Dispatch.** `run(cli)` (`src/main.rs:871`) first calls
-`aurelia::config::ensure_config_dirs()`, then a single big `match cli.command`
+**Dispatch.** `run(cli)` (`src/main.rs:319`) first calls
+`aurelia::config::ensure_config_dirs()`, then `absolutize_path_args(&mut cli.command)`
+(`src/main.rs:261`), which turns relative path arguments into absolute ones with
+`output::user_path`: `play --proton`/`--script`, `image -o`, the `library` of
+`move`/`relink`/`import`, `install`/`downgrade --library`, `cloud sync --path`,
+`luxtorpeda path`/`umu path`, `config game --proton`/`--launch-script` and
+`config steam-runtime-runner`. A `--proton` or runner value without a `/` or `\` is a
+runtime name and stays as is. Inside the daemon the base is the forwarding client's
+working directory (sent in the request header), otherwise the process's own. Then a
+single big `match cli.command`
 maps every variant to its `cmd_*` handler, threading `json` through. Error/exit-code
 handling is centralized:
 
@@ -317,8 +325,8 @@ Which subsystem each command path reaches (file paths are repo-relative):
 | `daemon`/`kill` | `mod daemon` (`src/daemon/`), `mod proc_admin` |
 
 The daemon (`src/daemon/`) wraps almost everything: `restored_client` returns the
-shared client inside the daemon (`shared_restored_client`, `src/daemon/mod.rs:277`),
-and `try_forward` (`src/daemon/client.rs:21`) is the client side. `run_argv`
+shared client inside the daemon (`shared_restored_client`, `src/daemon/mod.rs:479`),
+and `try_forward` (`src/daemon/client.rs:27`) is the client side. `run_argv`
 (`src/main.rs:831`) is invoked server-side per forwarded command.
 
 ---

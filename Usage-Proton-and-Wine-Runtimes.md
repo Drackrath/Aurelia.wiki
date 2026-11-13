@@ -44,6 +44,15 @@ aurelia proton list [--installed] [--json]
 | --- | --- |
 | `-i, --installed` | Only show runtimes installed on disk (skips the network lookup). |
 
+Installed official Proton builds are found in **every** Steam library (the configured one,
+each Steam root and every library in `libraryfolders.vdf`), so a Proton installed on a
+second drive is listed and can be used by name in `play --proton` or `config game --proton`.
+Only folders that hold a runnable launcher count: a `steamapps/common` folder needs a
+`proton` script, and a `compatibilitytools.d` folder needs a `proton` script, a
+`compatibilitytool.vdf` or `bin/wine`. Data folders such as `Proton EasyAntiCheat Runtime`
+are not listed. When the same name exists in more than one library, the configured library
+wins.
+
 The text view is a `SOURCE / NAME / SIZE / STATUS` table, while `--json` emits
 `{ "default", "installed": [...], "available": [...] }`. Set `GITHUB_TOKEN` to lift GitHub's
 unauthenticated rate limit if you hit it.

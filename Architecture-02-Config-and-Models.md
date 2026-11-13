@@ -85,9 +85,14 @@ newer fields, so older `config.json` files keep loading (tests at `config.rs:398
 | `encrypt_session` | `bool` | `false` | `false` | Keep `session.json` encrypted with the OS-keyring key. Turned on automatically by the first successful login (v0.1.37). |
 
 ### `steam_library_path` default detection
-`Default` (`config.rs:121`) calls `detect_steam_path()` (`config.rs:151`):
+`Default` (`config.rs:121`) calls `detect_steam_path()` (`config.rs:284`):
 - Windows: `C:\Program Files (x86)\Steam` if it exists.
-- Unix: first existing of `~/.steam/steam`, `~/.local/share/Steam`, `~/.steam/root`.
+- Unix: candidates `~/.steam/steam`, `~/.local/share/Steam`, `~/.steam/root`, then
+  every `library::steam_root_candidates()` entry (Debian, Flatpak, Snap, …).
+  `pick_steam_root` (`config.rs:306`) skips missing paths and duplicates (by canonical
+  path) and returns the root whose `config/loginusers.vdf` was modified most recently,
+  i.e. the Steam install signed in last. If none has that file, the first existing
+  candidate wins.
 - Fallback: `~/Games/Aurelia`.
 
 `load_launcher_config` re-runs detection on first load when no `config.json`

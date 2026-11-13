@@ -17,7 +17,7 @@ aurelia install <APP_ID> [-p <windows|linux>] [--library <PATH>] [--dry-run] [--
 | `-p, --platform <windows\|linux>` | Depot platform to install. Auto-detected if omitted. |
 | `-l, --library <PATH>` | Steam library folder (drive/location) to install into: a library root containing a `steamapps` directory, as listed by [`aurelia libraries`](#libraries). Defaults to the configured `steam_library_path`. |
 | `-d, --dry-run` | Don't install. Just report the estimated download and on-disk size. |
-| `-r, --restart-steam` | When installing a DLC, stop the Steam client and restart it afterward so the running client picks up the change (Windows). Without it, it only warns. |
+| `-r, --restart-steam` | When installing a DLC, stop the Steam client and restart it afterward so the running client picks up the change (Windows and Linux). Without it, it only warns. |
 
 If `--platform` is omitted, the available platforms are detected and the first one is
 chosen (printed as `Auto-selected platform: ...`). Progress is streamed to the terminal, and
@@ -35,7 +35,9 @@ can be resumed later from what is already on disk.
 The install folder under `steamapps/common` comes from the app's `installdir`. If that name
 is not a single plain folder name (empty, `.`, `..`, or containing a path separator), the
 game is installed into `_` instead, so an install can never be written outside
-`steamapps/common`.
+`steamapps/common`. If Steam's app info has no `installdir` at all (and the game isn't
+already installed), `install` fails with an error saying so instead of guessing a folder
+name. Try again later.
 
 By default the game is installed into Aurelia's configured Steam library
 (`steam_library_path`). Pass `--library <PATH>` to install onto a specific drive/location
@@ -314,7 +316,8 @@ after the copy fully succeeds**, so an interrupted cross-drive move never loses 
 
 Steam rewrites these files on exit, so the move **refuses to run while Steam is open**
 unless you pass `--restart-steam`, which makes Aurelia stop Steam, move, then start it
-again. The destination must already be a registered Steam library (add a drive via Steam →
+again. This works on Windows and Linux. Steam is started again even when the move fails.
+The destination must already be a registered Steam library (add a drive via Steam →
 Settings → Storage first). Aurelia warns if it isn't. Like `uninstall`, `move` (and
 [`relink`](#relink)) refuse a game whose `installdir` is unsafe.
 
@@ -407,7 +410,7 @@ aurelia disable <APP_ID> [--restart-steam]
 
 | Option | Description |
 | --- | --- |
-| `-r, --restart-steam` | Stop Steam before applying the change and start it again afterward (Windows). |
+| `-r, --restart-steam` | Stop Steam before applying the change and start it again afterward (Windows and Linux). |
 
 ```bash
 aurelia enable 2690330                  # flip the flag (apply on next Steam start)
@@ -421,5 +424,6 @@ downloaded yet.
 > Steam client reads only at **startup** and overwrites from memory on **exit**. So an edit
 > made while Steam is running is lost when Steam closes. `--restart-steam` does the reliable
 > sequence (**stop Steam → edit → start Steam**) so the change takes effect immediately.
+> Steam is started again even if the edit fails.
 > Without it, restart Steam yourself for the change to apply. The command tells you when a
 > restart is required.

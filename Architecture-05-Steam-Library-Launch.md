@@ -42,7 +42,7 @@ All raw appinfo flows through `fetch_pics_buffer` ([library.rs:228](https://gith
 | Function | Line | Returns |
 |----------|------|---------|
 | `get_extended_app_info` | [library.rs:255](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `ExtendedAppInfo` { name, DLC ids, depots, launch options, active branch } |
-| `fetch_ufs_save_specs` | [library.rs:303](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `UfsSaveSpec[]`: Cloud auto-cloud save rules |
+| `fetch_ufs_config` | [library.rs:253](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `UfsConfig`: Cloud auto-cloud save rules (`savefiles`) and per-OS `rootoverrides` |
 | `fetch_online_required` | [library.rs:316](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `bool` derived from `common/category` |
 | `fetch_store_apps` | [library.rs:345](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | `StoreAppInfo[]` via `StoreBrowse.GetItems` (over CM, not HTTPS) |
 | **`get_product_info`** | [library.rs:393](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs) | **`Vec<LaunchInfo>`**: the launch entries that drive `play_game` |
@@ -136,7 +136,7 @@ Two outcomes are decided here:
 
 ### 3.4 Step 4: Cloud sync-down (best effort)
 
-If `enable_cloud_sync` and online ([launch.rs:96-131](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): build a `CloudClient`, resolve the remote root, `sync_down`. Divergent saves are left untouched (never clobbered) and the game launches with whatever is on disk. UFS save specs are fetched for the later upload.
+If `enable_cloud_sync` and online ([launch.rs:96-131](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)): build a `CloudClient`, resolve the remote root, fetch the app's `UfsConfig` (best effort), build a `CloudPathResolver` (Proton save prefix from `game_save_prefix` only for a Proton launch, UFS root overrides for the target OS, Steam ID placeholders), `sync_down`. Divergent saves are left untouched (never clobbered) and the game launches with whatever is on disk. The UFS save rules are kept for the later upload. See [12](Architecture-12-Cloud-Relocate#26-cloud-path--local-path-mapping).
 
 ### 3.5 Step 5: Spawn (SECOND decision point / pipeline hand-off)
 
@@ -149,12 +149,12 @@ let mut child = if native_windows {
 };
 ```
 
-- **`spawn_windows_native`** ([`process.rs:291-343`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs)): direct, no compat layer. Normalises the exe path, builds args (VDF args + user `launch_options`), resolves the working dir (VDF `workingdir` → exe parent → install dir), writes `steam_appid.txt`, sets `SteamAppId` + user `env_variables`, then `Command::spawn()`. **This path bypasses the launch pipeline entirely.**
+- **`spawn_windows_native`** ([`process.rs:291-343`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs)): direct, no compat layer. Normalises the exe path, builds args (VDF args + user `launch_options`), resolves the working dir (VDF `workingdir` → exe parent → install dir), writes `steam_appid.txt` only if the game doesn't ship one (`ensure_steam_appid_logged`), sets `SteamAppId` + user `env_variables`, then `Command::spawn()`. **This path bypasses the launch pipeline entirely.**
 - **`spawn_game_process`** ([`process.rs:345-380`](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs)): the Linux compat path. It is a *thin shim*: it builds a `PipelineContext` (copying in `app`, `launch_info`, `launcher_config`, `user_config`, `proton_path`, `force_native_engine`, `steam_enabled`), attaches a logging session, then runs `LaunchPipeline::with_default_stages()`. **All command/env construction and the actual Proton invocation happen inside the pipeline, not here.** It returns `ctx.child`.
 
 ### 3.6 Step 6: Track, wait, sync-up
 
-A `RunningGame` record is written ([launch.rs:150-158](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) so `aurelia stop <app_id>` can find and kill the process. For the Proton path it also records a per-game `compatdata` wineprefix (and *only* a compatdata prefix: sweeping the shared master prefix on stop would also kill the bridged Steam client, [launch.rs:141-149](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). Then it blocks on `child.wait()`, clears the running record ([launch.rs:160-162](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)), and finally `sync_up`s the cloud (failures logged, never surfaced as a launch error: the game already ran, [launch.rs:164-181](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)).
+A `RunningGame` record is written ([launch.rs:150-158](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)) so `aurelia stop <app_id>` can find and kill the process. For the Proton path it also records a per-game `compatdata` wineprefix, resolved in the game's own library from `app.install_path` (and *only* a compatdata prefix: sweeping the shared master prefix on stop would also kill the bridged Steam client, [launch.rs:141-149](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)). Then it blocks on `child.wait()`, clears the running record ([launch.rs:160-162](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)), and finally `sync_up`s the cloud (failures logged, never surfaced as a launch error: the game already ran, [launch.rs:164-181](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/launch.rs)).
 
 ### 3.7 `launch_game`, `--steam` bridged launch, and the master runtime
 
@@ -199,7 +199,7 @@ Entries sorted to prefer key `"0"`.
 | `update_game` / `verify_game` / `start_manifest_download` | `launch.rs:198 / 207 / 216` | Depot download/verify engine. |
 | `fetch_owned_games` / `fetch_family_shared_apps` | `library.rs:8 / 51` | Library discovery. |
 | `get_product_info` | `library.rs:393` | PICS → `Vec<LaunchInfo>` for the launcher. |
-| `get_extended_app_info` / `fetch_store_apps` / `fetch_ufs_save_specs` / `fetch_online_required` | `library.rs:255 / 345 / 303 / 316` | App/store metadata. |
+| `get_extended_app_info` / `fetch_store_apps` / `fetch_ufs_config` / `fetch_online_required` | `library.rs:186 / 302 / 253 / 269` | App/store metadata. |
 | `check_for_updates` / `installed_depots_need_update` | `library.rs:119 / 454` | Update detection. |
 
 ---
@@ -234,7 +234,7 @@ play_game (steam_client/launch.rs:8)
 | Proton manager | [`src/proton.rs`](https://github.com/Drackrath/Aurelia/blob/main/src/proton.rs) | **Download/list/remove runtimes only**: it does *not* build or run any launch command. `compat_tools_dir`, `list_installed`, `install_github_package`, `VALVE_PROTONS`. `launch.rs` references it only indirectly (the chosen `proton_version` name is later resolved by `utils::resolve_runner`). |
 | Steam host helpers | `src/utils.rs` | `ensure_steam_running`, `is_steam_running`, `host_steam_client_path`, `setup_fake_steam_trap`, `steam_wineprefix_for_game`. |
 | Running registry | `src/running.rs` | `record_launch` / `clear` for `aurelia stop`. |
-| Cloud sync | `src/cloud_sync.rs` | `CloudClient`, `CloudPathResolver`, `UfsSaveSpec`. |
+| Cloud sync | `src/library/cloud_sync.rs` | `CloudClient`, `CloudPathResolver`, `UfsSaveSpec`, `UfsRootOverride`, `UfsConfig`. |
 
 ---
 
@@ -256,7 +256,7 @@ play_game (steam_client/launch.rs:8)
 | **Runner binary → command** | `src/utils.rs:6-38` `build_runner_command` | The one place emitting `<proton> run` (line 22-25) vs bare `wine` (27-29). Replace with `umu-run` construction. |
 | **Full argv assembly** | `WineTkgRunner::build_command` (`src/infra/runners/wine_tkg.rs`) | Calls `build_runner_command`, appends game exe + VDF args + user launch options → `CommandSpec`. umu wants `umu-run <exe> <args>`. |
 | **Environment** | `WineTkgRunner::build_env` (`src/infra/runners/wine_tkg.rs`) | Sets `STEAM_COMPAT_APP_ID`, `STEAM_COMPAT_DATA_PATH`, `WINEPREFIX`, `STEAM_COMPAT_CLIENT_INSTALL_PATH` (host bridge vs fake trap), `WINEDLLOVERRIDES`, `WINEDLLPATH`/`WINEPATH`, GPU PRIME, MangoHud, `WINEDEBUG`. umu expects `GAMEID`, `PROTONPATH`, `STORE`, `WINEPREFIX`. Map them here. |
-| **Prefix / compatdata creation** | `WineTkgRunner::prepare_prefix` (`src/infra/runners/wine_tkg.rs`) | Creates `steamapps/compatdata/<appid>` (umu/Proton both require it) and optionally the background Windows Steam runtime. |
+| **Prefix / compatdata creation** | `WineTkgRunner::prepare_prefix` (`src/infra/runners/wine_tkg.rs`) | Creates `steamapps/compatdata/<appid>` in the game's own library (umu/Proton both require it) and optionally the background Windows Steam runtime. |
 | **Final spawn** | `WineTkgRunner::launch` (`src/infra/runners/wine_tkg.rs`) + `SpawnProcessStage` | Spawns the `CommandSpec`. Unchanged conceptually for umu. |
 | **Runtime resolution** | `src/utils.rs` `resolve_runner` / `src/proton.rs` `compat_tools_dir`/`list_installed` | How the Proton runtime named by `chosen_proton_path` is located on disk (Steam common, `compatibilitytools.d`, Lutris, fuzzy). umu would consume the resolved path as `PROTONPATH`. |
 
