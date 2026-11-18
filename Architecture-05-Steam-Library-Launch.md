@@ -25,7 +25,7 @@ All three are `impl SteamClient` blocks split out of `steam_client.rs` for reada
 
 ### 2.1 Owned games (`Player.GetOwnedGames`)
 
-`fetch_owned_games` ([library.rs:8](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) calls the `Player.GetOwnedGames` service method with `include_appinfo` and `include_played_free_games`, maps each result into an `OwnedGame`, and writes `save_library_cache(&owned)` ([library.rs:44](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) so the library is browsable offline. `load_library_cache` (`src/core/config.rs`) reads the cache back.
+`fetch_owned_games` ([library.rs:8](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) calls the `Player.GetOwnedGames` service method (request built by `owned_games_request`) with `include_appinfo`, `include_played_free_games` and `include_free_sub`, so free games claimed into the library count as owned even before they are played. It maps each result into an `OwnedGame` and writes `save_library_cache(&owned, steam_id)` ([library.rs:44](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/library.rs)) so the library is browsable offline. `load_library_cache` (`src/core/config.rs`) reads the cache back.
 
 ### 2.2 Family Sharing (`FamilyGroups.*`)
 

@@ -90,15 +90,17 @@ command is forwarded to a daemon (0ea21e1).
 sub-command and no `proton` wrapper**. Everything else is driven by environment variables.
 
 ```
-umu-run <path-to-game.exe> [launch_info args…] [user launch_options…]
+[env] [wrappers…] umu-run <path-to-game.exe> [launch_info args…] [extra args…]
 ```
 
 `WineTkgRunner::build_command` (`wine_tkg.rs:1010-1127`) produces the `CommandSpec`:
 
 - **program**: `ctx.umu_run`, the absolute plugin-resolved path (`wine_tkg.rs:1052-1064`).
   `build_runner_command` is skipped. A missing path is a `Runner` error.
-- **args**: `[ <exe>, <LaunchInfo.arguments…>, <UserAppConfig.launch_options…> ]`, with the
-  MangoHud pseudo-flags `-mangohud`/`--mangohud` filtered out (handled via env instead).
+- **args**: `[ <exe>, <LaunchInfo.arguments…> ]`. User launch options are applied later by
+  the `UserLaunchOptions` stage: `NAME=value` words go into the env, wrappers before
+  `%command%` wrap `umu-run`, and extra words are appended (with `-mangohud`/`--mangohud`
+  dropped; MangoHud is handled via env).
 - **cwd**: the game working dir (`LaunchContext::game_paths`: VDF `workingdir`, else the
   exe's parent, else the install dir).
 - **env**: the full `WineTkgRunner::build_env` output, plus two umu keys (next section).

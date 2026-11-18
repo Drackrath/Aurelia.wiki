@@ -254,9 +254,21 @@ Since v0.1.37, it is encrypted automatically, with no password and no prompt:
 - Without a reachable keyring (e.g. a headless box with no Secret Service), the session stays
   **plaintext** with owner-only file permissions, and a warning is logged. Set
   `AURELIA_DISABLE_KEYRING=1` to choose this on purpose.
+- An encrypted session is **never rewritten as plaintext**. If `session.json` is already
+  encrypted and the keyring is unavailable when Aurelia needs to save (for example KWallet
+  not unlocked yet), the file is left untouched and that save fails with an error telling you
+  to unlock the keyring, or to run `aurelia logout` and then `aurelia login`.
 - The envelope keeps the account's display name in plaintext, so the "already logged in"
   warning works without touching the keyring.
-- If the keyring entry is lost, the session can't be decrypted. Run `aurelia login` again.
+- If the keyring entry is lost, the session can't be decrypted. Unlock or restore the
+  keyring, or run `aurelia logout` (which removes the unreadable file) and then `aurelia login`.
+
+**Steam Guard machine tokens.** After a login with Steam Guard, Steam hands out a machine
+token so the next login on this machine doesn't ask for a code again. Aurelia keeps it in
+`machine_tokens.json` in the config directory, owner-only (`0600`). Older versions kept it in
+steam-vent's shared cache (`~/.cache/steam-vent/machine_tokens.json`); on the first login after
+upgrading Aurelia copies that file over once and makes the old one owner-only too (it isn't
+deleted, since other steam-vent tools may use it).
 
 > **Upgrading from v0.1.36:** the old password-based encryption (`config session-password`
 > and `AURELIA_SESSION_PASSWORD`) is gone. A `session.json` encrypted with a session password

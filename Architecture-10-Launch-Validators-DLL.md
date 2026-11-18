@@ -76,7 +76,8 @@ log scan, on the final effective configuration:
 [validators, pre-stage pass]
 ResolveGame → ResolveProfile → ResolveGameFixups → ResolveComponents
   → ResolveDllProviders → PreparePrefix → BuildEnvironment → BuildCommand
-  → PrecacheShaders → Preflight → ApplyLaunchScript → SpawnProcess → Finalize
+  → PrecacheShaders → Preflight → UserLaunchOptions → ApplyLaunchScript
+  → SpawnProcess → Finalize
 verify_launch_health → populate_effective_graphics_stack → scan_logs_for_graphics_evidence
 [validators, final pass]
   OverrideConflictValidator

@@ -178,7 +178,7 @@ login-free (call `aurelia::steam_client::market_*` directly).
 | `config presence [online\|offline]` | | `cmd_config_presence` `src/main.rs:3660` |
 | `config language [lang]` (alias `lang`) | | `cmd_config_language` `src/main.rs:3688` |
 | `config country [cc]` (alias `cc`) | | `cmd_config_country` `src/commands/config.rs` (v0.1.37-2) |
-| `config game <app_id>` | `--proton`, `--clear-proton`, `--platform`, `--native-engine`, `--no-native-engine` | `cmd_config_game` `src/main.rs:3757` |
+| `config game <app_id>` | `--proton`, `--clear-proton`, `--platform`, `--native-engine`, `--no-native-engine`, `--launch-options`, `--no-launch-options` | `cmd_config_game` `src/main.rs:3757` |
 | `config download-limit [kbit\|off]` | | `cmd_config_download_limit` `src/commands/config.rs` |
 | `config anticheat-auto-install [on\|off]` | | `cmd_config_anticheat_auto_install` `src/commands/config.rs` |
 
@@ -373,6 +373,9 @@ This is the section to plan **`umu-launcher`** integration against.
 play <app_id> [--proton R] [--windows] [--native-engine] [--steam] [--no-update]
   → cmd_play                          src/main.rs:2725
       → authed_client() / find_game()
+      → require_licence(): owned list → Steam Family list → ownership ticket;
+        none → TypedError access_denied, nothing updated or spawned
+                                                           src/commands/common.rs
       → (pre-launch update; mandatory for Family-Shared)   src/main.rs:2759
       → resolve runner selection (see below)               src/main.rs:2794-2806
       → SteamClient::play_game(game, proton_path, user_config,
@@ -417,7 +420,7 @@ already receives `proton_path`, `force_native_engine`, `steam_enabled`,
 | `-p/--proton <R>` | `proton` | Force a specific Proton/Wine runner (Linux only, implies Windows target). Highest precedence in runner resolution |
 | `-w/--windows` | `windows` | Run the Windows exe directly, **no** Proton/Wine layer. Rejected on Linux (`src/main.rs:2741`) and always implied on Windows. If the spawn fails with `ERROR_ELEVATION_REQUIRED` (740), `spawn_windows_native` retries once through UAC (`ShellExecuteExW` with `runas`, `src/launch/game_process.rs`); the elevated game gets no `SteamAppId` or per-game env and relies on `steam_appid.txt` |
 | `-n/--native-engine` | `native_engine` | Route through the luxtorpeda native-engine plugin. **Linux-only** (rejected otherwise, `src/main.rs:2734`). `conflicts_with` `--proton`/`--windows` (`src/main.rs:141`) |
-| `-s/--steam` | `steam` | Bridge to the host Steam client (started silently if absent) so Steamworks online features work. **Forced on for Family-Shared games** (`steam_enabled \|\| !app.is_owned`, `src/steam_client/launch.rs:20`) |
+| `-s/--steam` | `steam` | Bridge to the host Steam client (started silently if absent) so Steamworks online features work. **Forced on for Family-Shared games** and games whose licence couldn't be confirmed (`forced_steam_reason`, `src/steam_client/launch.rs`); `--json` then reports `steam_forced` |
 | `-N/--no-update` (alias `--noupdate`) | `no_update` | Skip the pre-launch update check. **Ignored for Family-Shared games** (update is mandatory, `src/main.rs:2754`) |
 
 ### Runner / Proton resolution order (`cmd_play`, `src/main.rs:2794-2806`)

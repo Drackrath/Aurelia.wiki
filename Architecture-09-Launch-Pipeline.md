@@ -48,7 +48,7 @@ value beyond success/failure.
 with `add_stage` and run **in insertion order**.
 
 `LaunchPipeline::with_default_stages()` (`src/launch/pipeline.rs:629-675`) wires the
-canonical 13-stage pipeline (module list: `src/launch/stages/mod.rs`). The order is
+canonical 14-stage pipeline (module list: `src/launch/stages/mod.rs`). The order is
 load-bearing:
 
 ```
@@ -67,10 +67,10 @@ PreparePrefix ─▶ BuildEnvironment ─▶ BuildCommand ─▶ PrecacheShaders
   symlinks)                         spec)
                                                                                     │
                                                                                     ▼
-                               ApplyLaunchScript ─▶ SpawnProcess ─▶ Finalize
-                                       │                  │             │
-                               (wrap spec in a     (runner.launch   (no-op)
-                                per-game script)    → ctx.child)
+          UserLaunchOptions ─▶ ApplyLaunchScript ─▶ SpawnProcess ─▶ Finalize
+                  │                     │                  │             │
+          (user env, wrappers,  (wrap spec in a     (runner.launch   (no-op)
+           extra game args)      per-game script)    → ctx.child)
 ```
 
 Two default validators are registered (`src/launch/pipeline.rs:667-672`):
@@ -339,8 +339,9 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
      decides the wrapper (`:1065-1081`): **this is the `proton run` vs bare `wine`
      decision** (see §4.1).
   4. `spec.cwd` ← game working dir; appends the resolved game executable, then
-     `launch_info.arguments`, then user `launch_options` minus `-mangohud`/`--mangohud`
-     (`:1083-1110`).
+     `launch_info.arguments`. User `launch_options` are **not** added here any more; the
+     `UserLaunchOptions` stage applies them after Preflight (§3.11). The same holds for
+     `LuxtorpedaRunner` and `NativeRunner`.
   5. `spec.env = self.build_env(ctx).await?` (`:1112`). Under umu it then adds
      `GAMEID=<appid>` and `PROTONPATH=<derive_runner_root(runner)>` (`:1114-1124`).
 
@@ -377,7 +378,24 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
 > runner-binary check applies to it unchanged. Preflight runs before ApplyLaunchScript,
 > so it validates the real runner, not the wrapping script.
 
-### 3.11 ApplyLaunchScript (`stages/apply_launch_script.rs`)
+### 3.11 UserLaunchOptions (`stages/user_launch_options.rs`)
+- **Reads:** `ctx.user_config.launch_options`, `ctx.command_spec`.
+- **Does:** `parse_launch_options` splits the line with shell quoting (`split_command_line`;
+  single/double quotes and backslash escapes, no expansion). Without `%command%` every word
+  is a game argument. With it, leading `NAME=value` words go into `spec.env` (overriding the
+  runner's values), the other words before `%command%` become wrappers, and words after it
+  are appended as game arguments. `-mangohud`/`--mangohud` are dropped from the arguments
+  (the Wine runner still reads them to enable MangoHud). `wrap_command` then turns
+  `{program: P, args: A}` into `{program: W0, args: [W1…, P, A…, extra…]}`.
+- **Fails** with `Validation` for an unparsable line, and with `Dependency` when the first
+  wrapper isn't found on `PATH` (the spec's `PATH`, else the process's), before anything is
+  spawned.
+- **Why here:** after Preflight, so preflight validates the real runner rather than a
+  wrapper; before ApplyLaunchScript, so a launch script receives the fully wrapped command.
+- The direct Windows spawn path (`SteamClient::resolve_exec_plan`, no pipeline) uses only
+  the parsed game arguments and warns that env and wrappers are ignored.
+
+### 3.12 ApplyLaunchScript (`stages/apply_launch_script.rs`)
 - **Reads:** `ctx.launch_script_override`, `ctx.disable_launch_script`,
   `launcher_config.game_configs[app].launch_script`, `ctx.command_spec`.
 - **Does:** `launch_script::resolve` picks `--script`, then the pinned per-game script,
@@ -387,7 +405,7 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
   `AURELIA_LAUNCH_ARGS`. A missing explicit script is a `Validation` error
   (`apply_launch_script.rs:28-114`).
 
-### 3.12 SpawnProcess: **process spawn & tracking** (`stages/spawn_process.rs`)
+### 3.13 SpawnProcess: **process spawn & tracking** (`stages/spawn_process.rs`)
 - **Reads:** `ctx.runner`, `ctx.command_spec`.
 - **Does:** For `NativeRunner` sets `AURELIA_STDOUT_LOG`/`AURELIA_STDERR_LOG` to the
   session's log files (`:12-24`). Logs the program/args/env (only when a logger is
@@ -406,7 +424,7 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
 - **Outputs:** `ctx.child`. Tracking/health is then handled post-stage by
   `verify_launch_health` (§1.3).
 
-### 3.13 Finalize (`stages/finalize.rs`)
+### 3.14 Finalize (`stages/finalize.rs`)
 - **Does:** No-op placeholder (`finalize.rs:11-13`). All summarization happens in
   `run()`'s post-spawn block, not here.
 
@@ -473,7 +491,7 @@ pointing `--proton` at it.
 | `WineTkgRunner` + umu | `<umu-run>` | game exe + args (no `run`) | same as above, plus `GAMEID`, `PROTONPATH` |
 | `LuxtorpedaRunner` | `<luxtorpeda>` | `run` + game exe + args | `STEAM_COMPAT_*` quartet + trap |
 
-A launch script (§3.11) then replaces `program` with the script and shifts the original
+A launch script (§3.12) then replaces `program` with the script and shifts the original
 program into `args[0]`.
 
 ---

@@ -36,7 +36,7 @@ It persists five distinct things, each to its own file under the config dir:
 | --- | --- | --- |
 | `LauncherConfig` | `config.json` | `load_launcher_config` / `save_launcher_config` (`config.rs:247`, `:259`) |
 | `SessionState` | `session.json` (chmod `0600` on unix) | `load_session` / `save_session` / `delete_session` (`config.rs:214`, `:222`, `:239`) |
-| `Vec<OwnedGame>` | `library_cache.json` | `load_library_cache` / `save_library_cache` (`config.rs:272`, `:268`) |
+| `LibraryCache { steam_id, games: Vec<OwnedGame> }` | `library_cache.json` | `save_library_cache(games, steam_id)`; `read_library_cache` (also reads the old bare-array format as owner unknown); `load_library_cache` (games of any owner, for display); `load_library_cache_for(steam_id)` (only that account's games, used when the owned-games fetch fails) |
 | `CachedAppInfo` | `info_cache/<appid>.<lang>.json` | `load_info_cache` / `save_info_cache` (`config.rs:333`, `:349`) |
 | `UserConfigStore` (per-game) | `user_apps.json` | `load_user_configs` / `save_user_configs` (`config.rs:363`, `:371`) |
 
@@ -148,6 +148,8 @@ Defined at `config.rs:34`. One entry per appid in `LauncherConfig.game_configs`.
   mid-write leaves either the old or the new file, never a truncated one.
 - Forward/backward compatibility relies entirely on `#[serde(default)]`: a legacy `config.json` missing `runner`, `luxtorpeda_enabled`, `language`, etc. still parses (tests `config.rs:380`–`405`).
 - `session.json` is owner-only (`0600`) on unix because it holds a long-lived Steam refresh token: `save_session` writes it with `write_json_private` (`config.rs:437`).
+- `save_session` delegates to `save_session_to(path, session, encrypt, key)`. With encryption active and no keyring key, it refuses to write when the file on disk is already an encrypted envelope (the file stays untouched and the caller gets an error naming `aurelia logout`), and only writes plaintext when nothing was encrypted before.
+- Steam Guard machine tokens live in `machine_tokens.json` in the config dir (`guard_data_path`). `migrate_guard_data` copies steam-vent's old cache file once and chmods both to `0600`; with no old file it pre-creates an owner-only `{}` so later plain writes keep the mode.
 - Since v0.1.37, `session.json` is a ChaCha20-Poly1305 envelope (`core::session_crypto::EncryptedSession`, format tag `aurelia-session-v1`) keyed by a random secret stored in the OS keyring (service `aurelia`, account `session-key`). The envelope carries a plaintext `display_name` hint. Without a keyring it is written as plaintext. A legacy password-keyed envelope (`keyring: false`) is refused with a request to log in again.
 
 ### Config dir resolution & storage
@@ -161,7 +163,7 @@ Defined at `config.rs:34`. One entry per appid in `LauncherConfig.game_configs`.
 | --- | --- |
 | `config.json` | `LauncherConfig` |
 | `session.json` | `SessionState` (token, owner-only) |
-| `library_cache.json` | `Vec<OwnedGame>` |
+| `library_cache.json` | `LibraryCache { steam_id, games }` (legacy: bare `Vec<OwnedGame>`) |
 | `user_apps.json` | `UserConfigStore` = `HashMap<u32, UserAppConfig>` |
 | `info_cache/<appid>.<lang>.json` | `CachedAppInfo` (TTL-bound) |
 | `images/` | cached store artwork |
@@ -183,7 +185,7 @@ struct read on every launch.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `launch_options` | `String` | Extra args, e.g. `"-novid -console"`. Appended to the command at launch. |
+| `launch_options` | `String` | Steam-style launch options, e.g. `"-novid"` or `"PROTON_LOG=1 gamemoderun %command% -novid"`. Set with `config game --launch-options`; applied by the `UserLaunchOptions` pipeline stage (env, wrappers, extra args). |
 | `env_variables` | `HashMap<String,String>` | Custom env, e.g. `{"MANGOHUD":"1"}`. Injected into the launch env. |
 | `use_steam_runtime` | `bool` | **DEPRECATED**: superseded by `steam_runtime_policy`. |
 | `steam_runtime_policy` | `SteamRuntimePolicy` | `Auto` / `Enabled` / `Disabled` (`models.rs:15`). |
@@ -245,7 +247,7 @@ ships), `CommonNode` (`:387`: name, dlc, installdir, type, categories),
 
 The actually-persisted state ("session, caches") all lives in `config.rs`:
 - **Session**: `SessionState` → `session.json` (`config.rs:437`).
-- **Library cache**: `Vec<OwnedGame>` → `library_cache.json` (`config.rs:268`).
+- **Library cache**: `LibraryCache { steam_id, games }` → `library_cache.json`.
 - **Info cache**: `CachedAppInfo` (`config.rs:301`) → `info_cache/<appid>.<lang>.<country>.json`, TTL via `info_cache_ttl()` (`config.rs:289`). One file per `(appid, language, country)` (country added in v0.1.37-2) so concurrent invocations don't clobber each other (`config.rs:315`).
 - **Tag names**: `tag_names.<lang>.json` in the data dir, the store tag vocabulary for a language.
 - **Per-game user configs**: `UserConfigStore` → `user_apps.json` (`config.rs:371`).
@@ -298,7 +300,7 @@ This is the map for adding a **umu** runner.
 | `luxtorpeda_enabled` / `luxtorpeda_path` | `LauncherConfig` | Precedent for a plugin-style optional runner (master toggle + external-install path). |
 
 ### Environment / launch-option config
-- `UserAppConfig.launch_options` (`models.rs:114`): appended to the command line.
+- `UserAppConfig.launch_options` (`models.rs:114`): parsed and applied by `UserLaunchOptionsStage` (`src/launch/stages/user_launch_options.rs`).
 - `UserAppConfig.env_variables` (`models.rs:115`): merged into the launch env.
 - `UserAppConfig.graphics_layers` (`models.rs:124`): DXVK/VKD3D/NVAPI wiring, which umu/Proton bundles itself, so a umu runner may want to defer to umu rather than re-applying them.
 - `UserAppConfig.steam_runtime_policy` (`models.rs:118`): note umu manages its own Steam Linux Runtime, so this likely becomes a no-op or override under a umu runner.

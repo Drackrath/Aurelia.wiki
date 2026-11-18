@@ -7,6 +7,14 @@
 Launch a game and wait for it to exit. Requires an active session. If Steam Cloud sync is
 enabled, saves are synced down before launch and up afterward.
 
+**Licence check.** Before updating or starting anything, `play` makes sure the signed-in
+account may play the game. A game on your owned list (free licences included) passes at
+once. For any other installed game, Aurelia asks Steam: first whether it is shared with you
+through Steam Family, then for an ownership ticket (which covers free games you've never
+played). If neither confirms a licence, `play` refuses with error type `access_denied` and
+nothing is updated or spawned. Files on disk, such as an appmanifest's `LastOwner`, are never
+taken as proof of a licence.
+
 ```text
 aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] [-n | -u] [-x <PATH> | -X] [--launch-option <ID>] [-N] [-k] [-L <SECS>]
 ```
@@ -79,6 +87,21 @@ Steam integration (`--steam`):
 Required for Steamworks online features and for **Family-Shared** games (where `--steam` is
 forced on).
 
+**When Aurelia overrides your choice.** A borrowed licence can only be authorised by a
+running Steam client, so `--steam-mode none` (or "No Steam" in a frontend) can't be honoured
+for a Family-Shared game. The same applies when Aurelia couldn't confirm the licence's
+family status (Steam issued an ownership ticket but the Family lookup failed). In those cases
+the launch still uses Steam, logs a warning, prints a notice and, with `--json`, adds the
+reason to the result:
+
+```json
+{"app_id":792100,"name":"7 Billion Humans","status":"finished","steam_forced":"family-shared"}
+```
+
+`steam_forced` is `family-shared` or `licence-unconfirmed`, and is absent when the requested
+mode was used. Owned games, including free games claimed into your library, are never
+forced onto Steam.
+
 ```bash
 aurelia play 1245620                 # native on Windows / auto on Linux, standalone
 aurelia play 1245620 --windows       # Windows host: force native execution
@@ -93,6 +116,36 @@ With `-v`, `play` logs each launch step (library scan, DRM check, runner, prefix
 command). When the command runs through the [session daemon](Usage-Session-Daemon), it also
 shows the daemon's own activity (reconnects, heartbeats), prefixed `[daemon]`. The game's own
 stdout/stderr are saved per launch, see [Files & locations](Usage-Files-and-Locations).
+
+### Launch options
+
+Per-game launch options work like Steam's "Launch Options" field. Set them with
+[`config game --launch-options`](Usage-Configuration#config-game):
+
+```bash
+aurelia config game 1245620 --launch-options "-windowed -novid"
+aurelia config game 1245620 --launch-options "PROTON_LOG=1 gamemoderun %command% -windowed"
+aurelia config game 1245620 --no-launch-options
+```
+
+- **Without `%command%`**, every word is an extra argument for the game.
+- **With `%command%`**, the line is split around it:
+  - leading `NAME=value` words set environment variables for the game (they win over the
+    values Aurelia or the runner would set);
+  - the remaining words before `%command%` are wrappers, run outermost first, with the game
+    command (Proton, Wine, umu or the native binary) as their arguments;
+  - words after `%command%` are extra game arguments.
+- Quoting follows shell rules: `'single'`, `"double"` (with `\"` escapes) and `\ ` keep spaces
+  inside one word. There is no `$VAR` expansion and no `&&`.
+- `-mangohud` / `--mangohud` turn MangoHud on and are not passed to the game.
+- The line is checked when you save it: an unterminated quote or a second `%command%` is
+  refused and the old setting stays.
+- A wrapper that isn't installed stops the launch before anything starts, with
+  `launch option wrapper '<name>' was not found in PATH`.
+- Options apply after the preflight checks and before a [launch script](Usage-Launch-Scripts),
+  so a launch script receives the complete wrapped command.
+- **Windows hosts** (direct launches without Proton) only use the extra game arguments;
+  environment variables and wrappers are ignored there with a warning.
 
 ### Shader pre-caching
 

@@ -305,11 +305,11 @@ aurelia config proxy --clear
 
 ## `config game`
 
-View or set a game's **per-game launch settings**: the Proton/Wine version it runs with
-and its platform target. Run with no flags to print the current settings.
+View or set a game's **per-game launch settings**: the Proton/Wine version it runs with,
+its platform target and its launch options. Run with no flags to print the current settings.
 
 ```text
-aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--json]
+aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--launch-options <LINE> | --no-launch-options] [--json]
 ```
 
 | Option | Description |
@@ -324,6 +324,8 @@ aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--js
 | `-U, --no-umu` | Clear umu routing, back to normal native/Proton selection. |
 | `-s, --launch-script <PATH>` / `-S, --no-launch-script` | Set or clear the per-game [launch script](Usage-Launch-Scripts). |
 | `-r, --steam-runtime <auto\|on\|off>` / `-m, --steam-prefix-mode <shared\|per-game>` | Per-game [Windows Steam runtime](Usage-Windows-Steam-Runtime) settings. |
+| `--launch-options <LINE>` | Steam-style [launch options](Usage-Launching#launch-options) for this game, e.g. `"PROTON_LOG=1 gamemoderun %command% -windowed"`. Checked before saving; a malformed line is refused. A value starting with `-` is fine. |
+| `--no-launch-options` | Clear this game's launch options. |
 | `--clear` | Reset **all** of this game's per-game settings to defaults. |
 
 On Windows, the Linux-only settings (`--proton`, `--platform linux`, `--native-engine`,
@@ -335,11 +337,13 @@ skips the confirmation).
 
 At launch, the Proton version is resolved in this order: an explicit `play --proton` flag →
 this per-game version → the global default (only when the game targets Windows). The
-`--json` output is `{ "app_id", "forced_proton_version", "platform_preference", "runner" }`.
+`--json` output is `{ "app_id", "forced_proton_version", "platform_preference", "runner",
+"launch_script", "steam_runtime_policy", "steam_prefix_mode", "launch_options" }`.
 
 ```bash
 aurelia config game 1245620                          # show current settings
 aurelia config game 1245620 --proton GE-Proton9-20   # pin a Proton version
 aurelia config game 1245620 --clear-proton           # back to the global default
 aurelia config game 1245620 --platform windows
+aurelia config game 1245620 --launch-options "gamemoderun %command% -novid"
 ```

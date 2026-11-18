@@ -60,7 +60,7 @@ so every page carries a *launch-relevant notes* section.
 | 06 | [Social](Architecture-06-Steam-Social) | friends, chat, web session | `steam_client/{chat,friends}.rs`, `web/web_session.rs` |
 | 07 | [Workshop & Market](Architecture-07-Steam-Workshop-Market) | Workshop, Community Market (read-only) | `steam_client/{workshop,workshop_manifest,market}.rs` |
 | 08 | [Library & Local Library](Architecture-08-Library-Local) | owned+installed merge, on-disk scan, collections, depot browser, CM list | `library/{mod,local_library,collections,depot_browser}.rs`, `web/cm_list.rs` |
-| 09 | [**Launch Pipeline**](Architecture-09-Launch-Pipeline) | the 13-stage staged launch pipeline | `launch/pipeline.rs`, `launch/stages/*`, `launch/game_process.rs` |
+| 09 | [**Launch Pipeline**](Architecture-09-Launch-Pipeline) | the 14-stage staged launch pipeline | `launch/pipeline.rs`, `launch/stages/*`, `launch/game_process.rs` |
 | 10 | [Launch Validators & DLL](Architecture-10-Launch-Validators-DLL) | invariants, override conflicts, DXVK/VKD3D resolution | `launch/validators/*`, `launch/dll_provider_resolver.rs` |
 | 11 | [**Proton & Runners**](Architecture-11-Proton-Runners) | runtime download/discovery, anti-cheat runtimes, the `Runner` trait | `compat/{proton,anticheat}.rs`, `infra/runners/*` |
 | 12 | [Cloud Sync & Relocate](Architecture-12-Cloud-Relocate) | Steam Cloud sync, library-folder moves | `library/{cloud_sync,relocate}.rs` |
@@ -164,9 +164,10 @@ SteamClient::play_game            (steam_client/launch.rs:286)
         │                        or "umu-run <exe>" when use_umu            ★★ umu │
         │ 9 PrecacheShaders     optional shader pre-cache                          │
         │ 10 Preflight          last invariant checks                              │
-        │ 11 ApplyLaunchScript  per-game launch script wrapper                     │
-        │ 12 SpawnProcess       spawn child, register in running.rs                │
-        │ 13 Finalize           summary.json, log scan                             │
+        │ 11 UserLaunchOptions  user env, %command% wrappers, extra game args      │
+        │ 12 ApplyLaunchScript  per-game launch script wrapper                     │
+        │ 13 SpawnProcess       spawn child, register in running.rs                │
+        │ 14 Finalize           summary.json, log scan                             │
         └──────────────────────────────────────────────────────────────────────────┘
                 │  child.wait()  (blocking pool — runs inside the daemon process)
                 ▼
