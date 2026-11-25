@@ -155,7 +155,14 @@ cosign verify-blob SHA256SUMS \
   `target/debian/`.
 - **Nix flake**: `flake.nix` builds from this repository. Since v0.1.37-2 its `buildInputs`
   include `dbus`, which the OS-keyring session storage needs on Linux. Add new native
-  dependencies there too when a crate starts linking against a system library.
+  dependencies there too when a crate starts linking against a system library. Since v0.3.1
+  the flake takes its Rust from `rust-toolchain.toml` through `rust-overlay` (nixpkgs' own
+  Rust lags behind the pinned version), and builds the bundled AWS-LC
+  (`AWS_LC_SYS_USE_SYSTEM=0`) instead of the system one nixpkgs selects.
+- **Rust version**: the toolchain is pinned in `rust-toolchain.toml` (1.100.0 as of v0.3.1,
+  with `rustfmt` and `clippy`). rustup, CI and the flake all read that file. Keep it in sync
+  with `rust-version` in `Cargo.toml` when raising it, and say so in the release notes, since
+  it affects everyone who builds from source.
 - **Direct source install**: users with a Rust toolchain can skip releases entirely with
   `cargo install --git https://github.com/Drackrath/Aurelia.git --tag v0.1.1 --locked`.
 
@@ -204,6 +211,7 @@ looks up the latest release, and `AUR_HOST` to use a different remote.
 
 - [ ] `version` bumped in `Cargo.toml`, `Cargo.lock` refreshed and committed
 - [ ] `cargo build --release` clean, `cargo test` green
+- [ ] CI green on the release commit: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo doc --no-deps`, typos and `cargo-deny`
 - [ ] Binaries built for each target
 - [ ] Assets renamed to the Heroic convention (§3)
 - [ ] `git tag vX.Y.Z` pushed

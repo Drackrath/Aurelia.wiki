@@ -110,6 +110,34 @@ aurelia proton default <VERSION>
 aurelia proton default GE-Proton9-20
 ```
 
+## `proton mappings`
+
+List the **compatibility tool mappings of the Steam client**: which Proton/Wine tool Steam
+itself runs each game with, and its default for all other titles. It reads Steam's local
+configuration and needs no session.
+
+```text
+aurelia proton mappings [--json]
+```
+
+Each row shows the target (`app <id>`, or `default (all other titles)`), the tool's name and
+a status: `ok`, or `missing` when the tool is not installed any more. A missing tool is not
+harmless. Steam then has no Proton for those games and may flag them "Update Required" on
+every start, which is what [`update`](Usage-Installation-and-Maintenance#update) reports as
+`steam_config_mismatch`. It typically happens when a tool that updates in place (such as a
+`-latest` build) changes its name. Aurelia does not change the mappings. Re-point them in
+Steam (Settings > Compatibility, or the game's Properties). The output suggests an installed
+tool to use.
+
+The `--json` output is `{ "mappings": [ { app_id, tool, known } ], "dangling", "suggestion" }`,
+where `app_id` `0` is Steam's default, `known` is `false` for a missing tool and `dangling`
+counts those. [`proton list`](#proton-list) prints a warning when it finds such mappings.
+
+```bash
+aurelia proton mappings
+aurelia proton mappings --json
+```
+
 ## `proton anticheat`
 
 Install a **Proton anti-cheat runtime**, the Steam tool a Windows game with EasyAntiCheat or

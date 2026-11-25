@@ -10,7 +10,7 @@ aurelia <COMMAND> [OPTIONS]
 Run `aurelia --help` for a summary, or `aurelia <COMMAND> --help` for the options
 of a specific command. `--version` prints the build version.
 
-This reference matches **v0.2.5**.
+This reference matches **v0.3.1**.
 
 ## Contents
 
@@ -73,7 +73,10 @@ sub-bullets below jump straight to a command.
 - [Depots & branches](Usage-Depots-and-Branches)
   - [`branches`](Usage-Depots-and-Branches#branches)
   - [`set-branch`](Usage-Depots-and-Branches#set-branch)
+  - [`set-language`](Usage-Depots-and-Branches#set-language)
   - [`depots`](Usage-Depots-and-Branches#depots)
+  - [`depots files`](Usage-Depots-and-Branches#depots-files)
+  - [`depots download`](Usage-Depots-and-Branches#depots-download)
   - [`launch-options`](Usage-Depots-and-Branches#launch-options)
 - [Downgrade & version pinning](Usage-Downgrade-and-Version-Pinning)
   - [`manifests`](Usage-Downgrade-and-Version-Pinning#manifests)
@@ -123,6 +126,7 @@ sub-bullets below jump straight to a command.
   - [`config shader-precache`](Usage-Configuration#config-shader-precache)
   - [`config hide-uninstalled-launch-options`](Usage-Configuration#config-hide-uninstalled-launch-options)
   - [`config anticheat-auto-install`](Usage-Configuration#config-anticheat-auto-install)
+  - [`config cloud-sync`](Usage-Configuration#config-cloud-sync)
   - [`config proxy`](Usage-Configuration#config-proxy)
   - [`config game`](Usage-Configuration#config-game)
 - [Proton & Wine runtimes](Usage-Proton-and-Wine-Runtimes)
@@ -130,6 +134,7 @@ sub-bullets below jump straight to a command.
   - [`proton install`](Usage-Proton-and-Wine-Runtimes#proton-install)
   - [`proton uninstall`](Usage-Proton-and-Wine-Runtimes#proton-uninstall)
   - [`proton default`](Usage-Proton-and-Wine-Runtimes#proton-default)
+  - [`proton mappings`](Usage-Proton-and-Wine-Runtimes#proton-mappings)
   - [`proton anticheat`](Usage-Proton-and-Wine-Runtimes#proton-anticheat)
 - [Windows Steam runtime](Usage-Windows-Steam-Runtime)
   - [Steam integration policy](Usage-Windows-Steam-Runtime#steam-integration-policy)

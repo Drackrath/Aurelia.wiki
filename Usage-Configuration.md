@@ -21,6 +21,7 @@ value when run without one, and every subcommand honors `--json`.
 | [`shader-precache`](#config-shader-precache) | Vulkan shader pre-caching before `play` (Linux). | `auto` |
 | [`hide-uninstalled-launch-options`](#config-hide-uninstalled-launch-options) | Whether `launch-options` hides entries that aren't installed. | `on` |
 | [`anticheat-auto-install`](#config-anticheat-auto-install) | Whether `play` installs a missing Proton anti-cheat runtime. | `on` |
+| [`cloud-sync`](#config-cloud-sync) | Whether `play` syncs Steam Cloud saves around a launch. | `on` |
 | [`proxy`](#config-proxy) | HTTP(S) proxy. | none (direct connection) |
 | [`game`](#config-game) | Per-game launch settings. | |
 | [`clear-games`](#config-game) | Resets the per-game settings of every game. | |
@@ -276,6 +277,27 @@ aurelia config anticheat-auto-install [on|off] [--json]
 A change applies to the next launch. The `--json` output is
 `{ "anticheat_auto_install": true|false }`.
 
+## `config cloud-sync`
+
+View or set whether [`play`](Usage-Launching#play) syncs a game's Steam Cloud saves: down
+before the game starts and up after it exits. Default: `on`.
+
+```text
+aurelia config cloud-sync [on|off] [--json]
+```
+
+`off` makes `play` leave Steam Cloud alone. A manual
+[`cloud sync`](Usage-Steam-Cloud#cloud-sync) still works. A single game can differ from the
+global setting with [`config game <APP_ID> --cloud-sync <auto|on|off>`](#config-game). The
+command lists those per-game overrides below the global value. The change applies to the
+next launch. The `--json` output is
+`{ "enable_cloud_sync": bool, "game_overrides": { "<APP_ID>": bool } }`.
+
+```bash
+aurelia config cloud-sync          # print the setting and per-game overrides
+aurelia config cloud-sync off      # play no longer syncs saves
+```
+
 ## `config proxy`
 
 View or set the **network proxy** for all HTTP(S) traffic: the Steam web endpoints, depot
@@ -306,10 +328,12 @@ aurelia config proxy --clear
 ## `config game`
 
 View or set a game's **per-game launch settings**: the Proton/Wine version it runs with,
-its platform target and its launch options. Run with no flags to print the current settings.
+its platform target, its launch options, its Steam Cloud sync and its Wine prefix. Run with
+no flags to print the current settings.
 
 ```text
-aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--launch-options <LINE> | --no-launch-options] [--json]
+aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--launch-options <LINE> | --no-launch-options]
+                    [--cloud-sync <auto|on|off>] [--prefix <DIR> | --no-prefix] [--json]
 ```
 
 | Option | Description |
@@ -326,10 +350,13 @@ aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--la
 | `-r, --steam-runtime <auto\|on\|off>` / `-m, --steam-prefix-mode <shared\|per-game>` | Per-game [Windows Steam runtime](Usage-Windows-Steam-Runtime) settings. |
 | `--launch-options <LINE>` | Steam-style [launch options](Usage-Launching#launch-options) for this game, e.g. `"PROTON_LOG=1 gamemoderun %command% -windowed"`. Checked before saving; a malformed line is refused. A value starting with `-` is fine. |
 | `--no-launch-options` | Clear this game's launch options. |
+| `--cloud-sync <auto\|on\|off>` | Steam Cloud sync around `play` for this game. `auto` (the default) follows [`config cloud-sync`](#config-cloud-sync), `on` and `off` override it. |
+| `--prefix <DIR>` | Keep this game's Proton/Wine data in `DIR` instead of the library's `steamapps/compatdata/<APP_ID>` folder (see [Custom prefix](#custom-prefix) below). |
+| `--no-prefix` | Go back to Steam's `compatdata` folder. |
 | `--clear` | Reset **all** of this game's per-game settings to defaults. |
 
 On Windows, the Linux-only settings (`--proton`, `--platform linux`, `--native-engine`,
-`--umu`, `--steam-runtime on`, `--steam-prefix-mode`) are still saved, since a config may be
+`--umu`, `--steam-runtime on`, `--steam-prefix-mode`, `--prefix`) are still saved, since a config may be
 shared with a Linux machine, but a note says they only take effect on Linux.
 
 `aurelia config clear-games [-y]` resets the per-game settings of **every** game (`-y, --yes`
@@ -338,7 +365,25 @@ skips the confirmation).
 At launch, the Proton version is resolved in this order: an explicit `play --proton` flag →
 this per-game version → the global default (only when the game targets Windows). The
 `--json` output is `{ "app_id", "forced_proton_version", "platform_preference", "runner",
-"launch_script", "steam_runtime_policy", "steam_prefix_mode", "launch_options" }`.
+"launch_script", "steam_runtime_policy", "steam_prefix_mode", "launch_options", "cloud_sync",
+"cloud_sync_effective", "prefix_dir", "wine_prefix" }`. `cloud_sync` is the per-game override
+(`true`, `false`, or `null` for `auto`) and `cloud_sync_effective` what `play` will do.
+`prefix_dir` is the custom folder (`null` when unset) and `wine_prefix` the Wine prefix the
+game ends up with either way.
+
+### Custom prefix
+
+By default a Windows game's Proton data lives in `steamapps/compatdata/<APP_ID>` of the
+library the game is installed in, as with Steam. `--prefix <DIR>` moves it for one game:
+`DIR` takes the place of that folder (it is what Proton receives as
+`STEAM_COMPAT_DATA_PATH`), so the Wine prefix itself is `DIR/pfx`. Launches and
+[`cloud sync`](Usage-Steam-Cloud#cloud-sync) both use it, so saves are read from and
+written to the same place the game runs in.
+
+A relative `DIR` is resolved against the directory you ran the command in and stored as an
+absolute path. Setting a custom prefix does not move an existing prefix. Copy the old
+`compatdata/<APP_ID>` folder to `DIR` yourself to keep its saves and settings. A game with a
+custom prefix always has its own prefix, whatever `--steam-prefix-mode` says.
 
 ```bash
 aurelia config game 1245620                          # show current settings
@@ -346,4 +391,7 @@ aurelia config game 1245620 --proton GE-Proton9-20   # pin a Proton version
 aurelia config game 1245620 --clear-proton           # back to the global default
 aurelia config game 1245620 --platform windows
 aurelia config game 1245620 --launch-options "gamemoderun %command% -novid"
+aurelia config game 1245620 --cloud-sync off         # never sync this game's saves on play
+aurelia config game 1245620 --prefix ~/Games/Prefixes/Elden
+aurelia config game 1245620 --no-prefix              # back to compatdata
 ```

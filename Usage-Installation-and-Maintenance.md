@@ -9,14 +9,15 @@ These commands require an active session.
 Download and install a game.
 
 ```text
-aurelia install <APP_ID> [-p <windows|linux>] [--library <PATH>] [--dry-run] [--restart-steam]
+aurelia install <APP_ID> [-p <windows|linux>] [--library <PATH>] [--language <NAME>] [--dry-run] [--restart-steam]
 ```
 
 | Option | Description |
 | --- | --- |
 | `-p, --platform <windows\|linux>` | Depot platform to install. Auto-detected if omitted. |
 | `-l, --library <PATH>` | Steam library folder (drive/location) to install into: a library root containing a `steamapps` directory, as listed by [`aurelia libraries`](#libraries). Defaults to the configured `steam_library_path`. |
-| `-d, --dry-run` | Don't install. Just report the estimated download and on-disk size. |
+| `--language <NAME>` | Steam language to install, e.g. `german` (see [Language](#language) below). Defaults to the language Steam or Aurelia is set to, else English. |
+| `-d, --dry-run` | Don't install. Just report the estimated download and on-disk size and the languages the game offers. |
 | `-r, --restart-steam` | When installing a DLC, stop the Steam client and restart it afterward so the running client picks up the change (Windows and Linux). Without it, it only warns. |
 
 If `--platform` is omitted, the available platforms are detected and the first one is
@@ -46,14 +47,43 @@ instead. List the available library folders (one per drive) with
 
 With `--dry-run`, nothing is downloaded. Aurelia prints the estimated **download size**
 (compressed transfer) and **disk size** (installed footprint) for the target platform,
-derived from PICS depot metadata. With `--json` it emits
-`{ "app_id", "platform", "download_size", "disk_size", "depot_count" }` (sizes in bytes),
-useful for an install dialog. The estimate covers the base game (DLC depots are excluded).
+derived from PICS depot metadata, and the languages the game offers. With `--json` it emits
+`{ "app_id", "platform", "download_size", "disk_size", "depot_count", "languages",
+"default_language", "installed_language" }` (sizes in bytes), useful for an install dialog.
+The estimate covers the base game (DLC depots are excluded). A dry run also works for a game
+that is already installed. Pass `--platform` to get the list for the installed build.
 
 ```bash
 aurelia install 1245620 --dry-run
 aurelia install 1245620 --dry-run --json
 ```
+
+### Language
+
+Many games ship their voice-over or text in per-language depots. `--language <NAME>` picks
+which one is installed. `<NAME>` is a Steam language name such as `german`, `french` or
+`schinese`, in any case, and must be one the game offers:
+
+- `install --dry-run` lists them. In `--json`, `languages` is the sorted list (it always
+  contains `english`), `default_language` is what an install without `--language` would pick,
+  and `installed_language` is the language of an installed game (`null` when not installed).
+- A language the game does not offer fails **before anything is downloaded** with
+  `"type": "invalid_input"` and a message listing the available ones.
+- A language that only a DLC depot provides is not offered, so `default_language` is always
+  one of `languages`.
+
+The choice is recorded in the `appmanifest` like a language chosen in Steam, and a
+[resumed](#install-resume) install keeps it. `--language` is refused for a DLC: DLC follows
+its base game's language. To change the language of a game that is already installed, use
+[`set-language`](Usage-Depots-and-Branches#set-language).
+
+```bash
+aurelia install 1086940 --language german
+```
+
+A front-end can check for the `install.languages` feature in
+[`aurelia capabilities`](Usage-Global-Behavior#capabilities) before offering a language
+picker.
 
 **DLC:** If the app id is a DLC, its content is installed into the **base game's**
 directory and registered in the base game's `appmanifest`: its depots are added with the
@@ -283,6 +313,23 @@ A **pinned** game (see [Downgrade & version pinning](Usage-Downgrade-and-Version
 upgraded: `aurelia update <id>` refuses with a message pointing at `aurelia unpin <id>`.
 Pass `--force` to update it anyway (the pin is left in place). `aurelia update` with no id
 lists pinned games separately, never as "update available".
+
+**Steam wants other depots.** Steam sometimes flags a game "Update Required" although the
+installed depots are current: it wants a different depot **set**, because the language or
+the compatibility tool it has on record no longer matches what is on disk. Downloading the
+same depots again would not clear the flag, and Steam would raise it again on its next
+start. `aurelia update <id>` therefore fails with `"type": "steam_config_mismatch"` (exit 87)
+in that case and leaves the `appmanifest` alone. `aurelia update` with no id lists such games
+in their own section (`--json`: `{ "updates", "pinned", "steam_config_mismatch" }`, each an
+array of `{ app_id, name }`, with `active_branch` on the `updates` entries). To resolve it,
+set the game's language with [`set-language`](Usage-Depots-and-Branches#set-language), or
+fix the compatibility tool in Steam:
+[`proton mappings`](Usage-Proton-and-Wine-Runtimes#proton-mappings) shows mappings that
+point at a tool that is no longer installed.
+
+`update` and `verify` skip the depots of DLC the account has no licence for, and they keep
+the fields Steam itself wrote into the `appmanifest` (its `UserConfig` block and the DLC tags
+on depots) instead of rewriting the file from scratch.
 
 ## `verify`
 

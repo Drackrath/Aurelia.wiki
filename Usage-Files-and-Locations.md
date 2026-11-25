@@ -27,6 +27,14 @@ one.
 Game installs live in your Steam libraries (`steamapps/common/...`), which Aurelia
 discovers automatically across all connected drives.
 
+The Steam files Aurelia writes there (`appmanifest_<APP_ID>.acf`, `libraryfolders.vdf`,
+Workshop manifests and `steam.cfg`) are written atomically: to a temporary file that then
+replaces the old one. A crash or a full disk can't leave a truncated file that Steam
+rejects. Rewriting a config or Steam file keeps its permissions and owner.
+
+`config.json` may contain settings this build doesn't know, for example ones written by a
+newer Aurelia. They are kept when the configuration is saved.
+
 The [Windows Steam runtime](Usage-Windows-Steam-Runtime) keeps every `repair` backup of its
 master prefix as a timestamped `.bak-<unix-time>` sibling. Nothing deletes them except
 `steam-runtime uninstall`.

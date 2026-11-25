@@ -5,7 +5,9 @@
 ## `play`
 
 Launch a game and wait for it to exit. Requires an active session. If Steam Cloud sync is
-enabled, saves are synced down before launch and up afterward.
+enabled, saves are synced down before launch and up afterward. Turn that off globally with
+[`config cloud-sync`](Usage-Configuration#config-cloud-sync) or for one game with
+[`config game --cloud-sync`](Usage-Configuration#config-game).
 
 **Licence check.** Before updating or starting anything, `play` makes sure the signed-in
 account may play the game. A game on your owned list (free licences included) passes at
@@ -55,7 +57,8 @@ Platform behavior:
   A Windows build's Proton prefix (`steamapps/compatdata/<appid>`) lives in the Steam
   library the game is installed in, as with Steam itself. If an older Aurelia already made a
   prefix for that game in the configured library, the launch warns with both paths:
-  move the old folder to the new location to keep its saves.
+  move the old folder to the new location to keep its saves. A game can use a folder of
+  your choice instead, see [`config game --prefix`](Usage-Configuration#custom-prefix).
 - **`steam_appid.txt`:** Aurelia writes a `steam_appid.txt` with the app id into the game's
   folder only when none exists. A file the game ships with is never replaced.
 

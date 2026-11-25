@@ -1,6 +1,7 @@
 # 14. Infra: Logging & Observability
 
-The `src/infra/logging/` module is Aurelia's logging and observability layer. It
+The `src/logging/` module (`aurelia::logging`, a top-level module of the library crate
+since v0.3.0) is Aurelia's logging and observability layer. It
 covers four distinct concerns that happen to share a directory:
 
 1. **Process-wide tracing** for the CLI binary (`cli.rs`): `stderr`-bound,
@@ -26,18 +27,21 @@ so they never show up in a `tracing` or `{:?}` line either ([§5](#5-secret-reda
 
 | File | Role |
 | --- | --- |
-| `src/infra/mod.rs` | Declares `infra::runners` and `infra::logging`. |
-| `src/infra/logging/mod.rs` | Declares the submodules and re-exports `cli`, `event_log`, `session` and `wine_capture` (`pub use ...::*`; `relay` stays a path). Defines `SENSITIVE_KEY_FRAGMENTS` and `redact_sensitive`. |
-| `src/infra/logging/cli.rs` | Global `tracing_subscriber` init for the `aurelia` binary (`init_cli_logging`) and the daemon (`init_daemon_logging`), plus the `-v` → `EnvFilter` mapping. |
-| `src/infra/logging/relay.rs` | Per-request output relay for daemon-forwarded commands: task-local `Relay`, child stdio piping (`child_stdio`, `attach`), and the `[daemon]` watch. |
-| `src/infra/logging/session.rs` | `LaunchSession`, `LaunchSessionId`, artifact path helpers and writers, the `Launch*` data models, `load_launch_summary`, env-sanity checks. |
-| `src/infra/logging/event_log.rs` | `EventLogger`, `LogEvent`, `LogLevel`: JSONL event stream. |
-| `src/infra/logging/wine_capture.rs` | `StartupMilestone`, `detect_startup_milestone`, `classify_graphics_evidence`: analyzes captured runner log text. |
-| `src/infra/logging/tests.rs` | Unit tests for IDs, paths, append, redaction, classification, sanity checks. |
+| `src/logging/mod.rs` | Declares the submodules and re-exports `cli`, `event_log`, `session` and `wine_capture` (`pub use ...::*`; `relay` stays a path). Defines `SENSITIVE_KEY_FRAGMENTS` and `redact_sensitive`. |
+| `src/logging/cli.rs` | Global `tracing_subscriber` init for the `aurelia` binary (`init_cli_logging`) and the daemon (`init_daemon_logging`), plus the `-v` → `EnvFilter` mapping. |
+| `src/logging/relay.rs` | Per-request output relay for daemon-forwarded commands: task-local `Relay`, child stdio piping (`child_stdio`, `attach`), and the `[daemon]` watch. |
+| `src/logging/session.rs` | `LaunchSession`, `LaunchSessionId`, artifact path helpers and writers, the `Launch*` data models, `load_launch_summary`, env-sanity checks. |
+| `src/logging/event_log.rs` | `EventLogger`, `LogEvent`, `LogLevel`: JSONL event stream. |
+| `src/logging/wine_capture.rs` | `StartupMilestone`, `detect_startup_milestone`, `classify_graphics_evidence`: analyzes captured runner log text. |
+| `src/logging/tests/events.rs` | Unit tests for IDs, paths, append, redaction, classification, sanity checks. |
+| `src/logging/cli/tests/filters.rs`, `src/logging/relay/tests/child_output.rs` | Unit tests for the `-v` directives and the child output relay. |
+
+The module used to be `src/infra/logging/`. `src/infra/` no longer exists: its other half,
+the runners, is now `src/launch/runners/` (see [11](Architecture-11-Proton-Runners)).
 
 Note the slight misnomer: re-export flattening (`mod.rs:7-10`) means
 `classify_graphics_evidence` and friends are reachable as
-`crate::infra::logging::classify_graphics_evidence`, even though the function is
+`crate::logging::classify_graphics_evidence`, even though the function is
 declared in `wine_capture.rs`.
 
 ---
@@ -81,7 +85,7 @@ RPC look like a silent hang:
 
 `steam_vent` stays capped at `debug` even at `-vvv`, because its `trace` output can
 dump tokens. The relay layers use the same `default_directives`, so a daemon-run
-`-vvv` command is capped the same way (`cli_tests.rs`).
+`-vvv` command is capped the same way (`src/logging/cli/tests/filters.rs`).
 
 This subscriber is the *process-wide* logger. It is unrelated to per-launch
 files, which are written directly to disk by the session/event writers below.
@@ -114,7 +118,7 @@ verbosity) nor a launched game's output (inherited from the daemon). Issue #34.
 - **`watch_daemon`**: a verbose `play` (`-v` or more) also subscribes to the
   daemon's own output for the request's lifetime (`DaemonWatch` guard). Direct
   `stdout`/`stderr` writes the daemon makes outside a request are broadcast to
-  watchers too (`broadcast_daemon_output`, called from `core/output.rs`).
+  watchers too (`broadcast_daemon_output`, called from `src/app/output.rs`).
 - **Child processes**: launchers set a game's stdio with `child_stdio()` and
   wrap the spawned child with `attach()`. Below `-v` the output is discarded
   (`Stdio::null`). With `-v` it is piped and pumped by plain threads into the
@@ -135,10 +139,10 @@ all write into.
 ### Identity & directory
 
 - `LaunchSessionId` (`session.rs:8`): a newtype wrapping
-  `"{unix_millis}-{rand:08x}"` (`session.rs:11-18`). Tested for uniqueness
-  across 100 generations (`tests.rs:8-15`).
-- `LaunchSession::new(base_log_dir)` (`session.rs:166`) creates the id and sets
-  `log_dir = base_log_dir/<id>` (`session.rs:169`). The directory is created
+  `"{unix_millis}-{rand:08x}"` (`session.rs:11-17`). Tested for uniqueness
+  across 100 generations (`src/logging/tests/events.rs:7`).
+- `LaunchSession::new(base_log_dir)` (`session.rs:165`) creates the id and sets
+  `log_dir = base_log_dir/<id>` (`session.rs:168`). The directory is created
   lazily on first write, not in `new`.
 
 ### Artifact path helpers
@@ -147,35 +151,35 @@ All under `session.log_dir`:
 
 | Method | File | Written by |
 | --- | --- | --- |
-| `event_log_path()` `:178` | `events.jsonl` | `EventLogger` |
-| `summary_path()` `:182` | `summary.json` | `write_summary` |
-| `effective_env_path()` `:186` | `effective_env.json` | `write_effective_env` |
-| `effective_env_txt_path()` `:190` | `effective_env.txt` | `write_effective_env_txt` |
-| `command_path()` `:194` | `command.txt` | `write_command_artifact` |
-| `preflight_report_path()` `:198` | `preflight_report.json` | `write_preflight_report` |
-| `stdout_path()` `:202` | `stdout.log` | (intended runner stdout sink) |
-| `stderr_path()` `:206` | `stderr.log` | runner stderr sink / log scanner default |
-| (none) `:269` | `dll_resolution.json` | `write_dll_resolution_artifact` |
-| (none) `:276` | `effective_launch_config.json` | `write_effective_launch_config` |
+| `event_log_path()` `:177` | `events.jsonl` | `EventLogger` |
+| `summary_path()` `:181` | `summary.json` | `write_summary` |
+| `effective_env_path()` `:185` | `effective_env.json` | `write_effective_env` |
+| `effective_env_txt_path()` `:189` | `effective_env.txt` | `write_effective_env_txt` |
+| `command_path()` `:193` | `command.txt` | `write_command_artifact` |
+| `preflight_report_path()` `:197` | `preflight_report.json` | `write_preflight_report` |
+| `stdout_path()` `:201` | `stdout.log` | (intended runner stdout sink) |
+| `stderr_path()` `:205` | `stderr.log` | runner stderr sink / log scanner default |
+| (none) `:268` | `dll_resolution.json` | `write_dll_resolution_artifact` |
+| (none) `:275` | `effective_launch_config.json` | `write_effective_launch_config` |
 
 ### Writers
 
-`write_json_artifact<T>` (`session.rs:212`) is the shared helper: it
+`write_json_artifact<T>` (`session.rs:211`) is the shared helper: it
 `create_dir_all(log_dir)`, pretty-serializes, and writes. Every JSON writer
 delegates to it.
 
 Two writers redact before writing:
 
-- `write_effective_env` (`session.rs:227`) clones, then runs
+- `write_effective_env` (`session.rs:226`) clones, then runs
   `redact_environment` over `env_vars` before serializing.
-- `write_effective_env_txt` (`session.rs:233`) redacts, sorts, and emits
+- `write_effective_env_txt` (`session.rs:232`) redacts, sorts, and emits
   `KEY=VALUE` lines.
 
-`write_command_artifact` (`session.rs:247`) takes a
-`crate::infra::runners::CommandSpec` and writes a human-readable
+`write_command_artifact` (`session.rs:246`) takes a
+`crate::launch::runners::CommandSpec` and writes a human-readable
 `Program/Args/CWD` dump.
 
-`load_launch_summary(log_dir)` (`session.rs:47`) reads `<log_dir>/summary.json`
+`load_launch_summary(log_dir)` (`session.rs:46`) reads `<log_dir>/summary.json`
 back into a `LaunchSummary`.
 
 ### Launch data models (consumed across modules)
@@ -183,44 +187,44 @@ back into a `LaunchSummary`.
 `session.rs` also defines the serializable structs that flow between the launch
 pipeline and the stored artifacts:
 
-- `LaunchSummary` (`session.rs:28`): result, failing stage, per-stage
+- `LaunchSummary` (`session.rs:27`): result, failing stage, per-stage
   durations, warnings, `GraphicsStackInfo`, and embedded `LaunchVerification`.
-  References `crate::launch::pipeline::{CompatibilityWarning, GraphicsStackInfo}`.
-- `LaunchVerification` (`session.rs:56`): a large evidence record populated by
+  References `crate::launch::context::{CompatibilityWarning, GraphicsStackInfo}`.
+- `LaunchVerification` (`session.rs:55`): a large evidence record populated by
   the pipeline's post-spawn scan: `status`, `exit_code`, `log_growth_observed`,
   `last_successful_startup_milestone`, `log_head`, `log_tail`, Steam runtime
   fields, prefix fields, etc.
-- `LaunchResult` enum (`session.rs:93`): `Success | Failure | Degraded | Uncertain`.
-- `EffectiveEnv` (`session.rs:101`), `EffectiveLaunchConfig` (`session.rs:110`)
+- `LaunchResult` enum (`session.rs:92`): `Success | Failure | Degraded | Uncertain`.
+- `EffectiveEnv` (`session.rs:100`), `EffectiveLaunchConfig` (`session.rs:109`)
   and its sub-structs: snapshots of the resolved launch configuration.
 
 ### Environment sanity checks
 
-`check_environment_sanity` (`session.rs:298`) is a heuristic pre-launch linter
+`check_environment_sanity` (`session.rs:297`) is a heuristic pre-launch linter
 that compares the resolved env vars against the user's graphics policy and emits
-`CompatibilityWarning`s (built via the `sanity_warning` helper, `session.rs:286`).
+`CompatibilityWarning`s (built via the `sanity_warning` helper, `session.rs:285`).
 It catches: unexpected D3D native overrides in baseline mode
 (`SANITY_UNEXPECTED_OVERRIDE`), DXVK/VKD3D enabled without overrides or
 diagnostics, and Proton runners missing `STEAM_COMPAT_DATA_PATH`
-(`SANITY_MISSING_PROTON_DATA_PATH`). Covered by `tests.rs:151-204`.
+(`SANITY_MISSING_PROTON_DATA_PATH`). Covered by `src/logging/tests/events.rs:150`.
 
 ---
 
 ## 3. Structured events: `event_log.rs`
 
-`EventLogger` (`event_log.rs:29`) is created from a `LaunchSession`
-(`EventLogger::new`, `event_log.rs:34`) and writes append-only JSON Lines to
+`EventLogger` (`event_log.rs:28`) is created from a `LaunchSession`
+(`EventLogger::new`, `event_log.rs:33`) and writes append-only JSON Lines to
 `session.event_log_path()` (`events.jsonl`).
 
-- `LogEvent` (`event_log.rs:19`): `timestamp` (unix secs), `level`,
+- `LogEvent` (`event_log.rs:18`): `timestamp` (unix secs), `level`,
   `event_type`, `message`, optional `stage`, and a `metadata: HashMap`.
-- `LogLevel` (`event_log.rs:11`): `Debug | Info | Warn | Error`.
-- `log(...)` (`event_log.rs:40`) builds the event, **redacts metadata via
-  `super::redact_sensitive`** (`event_log.rs:54`), opens the file
+- `LogLevel` (`event_log.rs:10`): `Debug | Info | Warn | Error`.
+- `log(...)` (`event_log.rs:39`) builds the event, **redacts metadata via
+  `super::redact_sensitive`** (`event_log.rs:53`), opens the file
   `create+append`, and writes one serialized line. Convenience wrappers
-  `info` (`:67`) and `error` (`:77`).
+  `info` (`:66`) and `error` (`:76`).
 
-Append + redaction behaviour is tested in `tests.rs:41-90`.
+Append + redaction behaviour is tested in `src/logging/tests/events.rs:40-89`.
 
 ---
 
@@ -266,7 +270,7 @@ noise. It:
 - Flags override/policy conflicts (`invalid dll`, failed `d3d11` loads,
   `:190-195`).
 
-Classification of DXVK/VKD3D/WineD3D lines is tested in `tests.rs:122-149`.
+Classification of DXVK/VKD3D/WineD3D lines is tested in `src/logging/tests/events.rs:121`.
 
 ---
 
@@ -280,11 +284,11 @@ secret-bearing key fragments (`TOKEN`, `PASSWORD`, `SECRET`, `STEAM_TOKEN`,
 value with `[REDACTED]` if the key contains any fragment. It is the **shared
 chokepoint** so env redaction and event-metadata redaction cannot drift:
 
-- `session.rs:280` `redact_environment` → `super::redact_sensitive` (used by
+- `session.rs:279` `redact_environment` → `super::redact_sensitive` (used by
   both effective-env writers).
-- `event_log.rs:54` event metadata.
+- `event_log.rs:53` event metadata.
 
-Redaction round-trips are verified in `tests.rs:70-120`.
+Redaction round-trips are verified in `src/logging/tests/events.rs:69-120`.
 
 Key-based redaction only covers maps. Secrets held in Rust values are wrapped in
 `crate::core::secret::Secret` (`src/core/secret.rs`): a `String` newtype whose
@@ -312,8 +316,8 @@ LaunchSession::new (session.rs)
    ├─► write_summary                    ──► summary.json (LaunchSummary + LaunchVerification)
    └─► stdout_path()/stderr_path()      ──► stdout.log / stderr.log  (runner output sink)
 
-launch pipeline (src/launch/pipeline.rs)
-   scan_logs_for_graphics_evidence (pipeline.rs:997)
+launch pipeline (src/launch/pipeline.rs, src/launch/diagnostics/graphics.rs)
+   scan_logs_for_graphics_evidence (diagnostics/graphics.rs:112)
        reads captured log file (WINE_LOG_OUTPUT or session.stderr_path())
        ├─ detect_startup_milestone   (wine_capture.rs)  → verification.last_successful_startup_milestone
        ├─ classify_graphics_evidence (wine_capture.rs)  → graphics_stack_evidence
@@ -322,12 +326,13 @@ launch pipeline (src/launch/pipeline.rs)
 
 Key external touch-points:
 
-- `src/launch/pipeline.rs:1003` reads `WINE_LOG_OUTPUT` from the `CommandSpec`
-  env, falling back to `session.stderr_path()` (`pipeline.rs:1005`).
-- `src/launch/pipeline.rs:1123` / `:1129` call the `wine_capture` analyzers. The
-  pipeline is the only consumer of `StartupMilestone` / `detect_startup_milestone`.
-- `src/launch/stages/spawn_process.rs:28-44` logs a `process_spawn_attempt`
-  event (with env metadata) via the session's `EventLogger`.
+- `src/launch/diagnostics/graphics.rs:118` reads `WINE_LOG_OUTPUT` from the `CommandSpec`
+  env, falling back to `session.stderr_path()` (`:120`).
+- `src/launch/diagnostics/graphics.rs:234` / `:240` call the `wine_capture` analyzers. This
+  scanner (an `impl LaunchPipeline` block split out of `pipeline.rs`) is the only consumer
+  of `StartupMilestone` / `detect_startup_milestone`.
+- `src/launch/stages/spawn_process.rs:31-49` logs a `process_spawn_attempt`
+  event (with env metadata) via the session's `EventLogger` (`ctx.log_info`).
 
 ---
 
@@ -340,32 +345,32 @@ the actual stdout/stderr capture is done by the **runner**, not by this module.
 For the Wine-TkG runner:
 
 - `build_env` sets `WINE_LOG_OUTPUT` to
-  `<config_dir>/logs/wine_<app_id>.log` (`src/infra/runners/wine_tkg.rs:998-1006`).
+  `<config_dir>/logs/wine_<app_id>.log` (`src/launch/runners/wine_tkg/env.rs:104-111`).
 - `launch` reads that env var and redirects the child's **stderr to that file**
   (`File::create` → `cmd.stderr(log_file)`, falling back to `relay::child_stdio()`
   if the file can't be created), while **stdout goes through
-  `relay::child_stdio()`** (`src/infra/runners/wine_tkg.rs:1139-1151`). Wine/DXVK/VKD3D
+  `relay::child_stdio()`** (`src/launch/runners/wine_tkg/mod.rs:234-246`). Wine/DXVK/VKD3D
   diagnostics go to stderr, so the renderer evidence the pipeline needs lands in
   that file.
-- Other runners differ: `luxtorpeda.rs:127-128` sends both streams through
+- Other runners differ: `src/launch/runners/luxtorpeda.rs:119-120` sends both streams through
   `relay::child_stdio()` (no file capture).
 
 **Where the bytes are read.** `scan_logs_for_graphics_evidence`
-(`src/launch/pipeline.rs:997`) opens the `WINE_LOG_OUTPUT` path
+(`src/launch/diagnostics/graphics.rs:112`) opens the `WINE_LOG_OUTPUT` path
 (falling back to `session.stderr_path()` → `<session>/stderr.log`), retries up to
 three times with a growing back-off while the process is still running to allow
-the file to grow (`pipeline.rs:1009-1053`), records `log_growth_observed`, captures
+the file to grow (`graphics.rs:124-168`), records `log_growth_observed`, captures
 `log_head`/`log_tail`, and runs every line through `detect_startup_milestone`
 and `classify_graphics_evidence`.
 
-**`session.stdout_path()` / `stderr_path()`** (`session.rs:202`, `:206`) define
+**`session.stdout_path()` / `stderr_path()`** (`session.rs:201`, `:205`) define
 the canonical per-session sink filenames and are the fallback the scanner uses,
 but in the current Wine-TkG path the log lands at the `WINE_LOG_OUTPUT`
 location rather than inside the session directory.
 
 **umu / `umu-run` output.** umu is not a separate runner: when the umu plugin is
 active, `WineTkgRunner::build_command` makes `umu-run` the program (see
-[11 §4.2](Architecture-11-Proton-Runners#42-build_command-proton-run-vs-wine-1010)),
+[11 §4.2](Architecture-11-Proton-Runners#42-build_command-proton-run-vs-wine)),
 and the launch goes through the same `build_env` and `launch`. So `umu-run`'s
 stderr, which carries the Wine/Proton/DXVK diagnostics, lands in the same
 `WINE_LOG_OUTPUT` file, and `detect_startup_milestone` / `classify_graphics_evidence`

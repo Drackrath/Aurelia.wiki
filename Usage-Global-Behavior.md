@@ -108,7 +108,7 @@ Without a path, `--json` prints one line with:
 | `commands` | Every visible command with its `flags`, `args` and nested `subcommands`. |
 | `events` | Every `event` name Aurelia can emit. |
 | `errors` | Every error `type` with its `exit_code` and `hint`. |
-| `features` | Behaviour flags don't reveal, e.g. `login.qr.stdin_control`, `login.qr.result_line`, `result.schema`. |
+| `features` | Behaviour flags don't reveal, e.g. `login.qr.stdin_control`, `login.qr.result_line`, `install.languages`, `play.shader_precache`, `result.schema`. |
 
 With a command path (`aurelia capabilities config game`) it describes that command: its
 `about` text, `args`, `subcommands` with their descriptions, and every flag with `long`,

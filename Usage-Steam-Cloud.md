@@ -47,7 +47,10 @@ contract a front-end (e.g. Heroic) drives to show a **Take Cloud / Take Local** 
 runs a plain sync, and if `status` is `conflicts` it asks the user, then re-runs with
 `--resolve`. The same conflict-safe logic guards the automatic sync around
 [`play`](Usage-Launching#play): a diverged save is left untouched (logged as a warning) rather than
-overwritten.
+overwritten. That automatic sync can be switched off, globally with
+[`config cloud-sync`](Usage-Configuration#config-cloud-sync) or per game with
+[`config game --cloud-sync`](Usage-Configuration#config-game). `cloud sync` itself always
+works.
 
 **Path mapping (important).** Steam Auto-Cloud filenames embed the real save location as a
 leading root token, e.g. `%WinAppDataLocalLow%SadSocket/9Kings/save.json`. Aurelia resolves
@@ -60,7 +63,8 @@ into a folder under `userdata`. Supported tokens:
   When the game runs its Windows build through Proton, `%Win*%` tokens resolve inside the
   prefix the game runs in, normally
   `steamapps/compatdata/<APP_ID>/pfx/drive_c/users/steamuser/…` in the library the game is
-  installed in. When it runs a native Linux build, `%Win*%` tokens are
+  installed in, or the game's [custom prefix](Usage-Configuration#custom-prefix) when one is
+  set. When it runs a native Linux build, `%Win*%` tokens are
   skipped unless the app remaps them (see below).
 
 Which build counts follows the same choice as [`play`](Usage-Launching#play) (installed

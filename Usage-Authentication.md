@@ -272,8 +272,8 @@ deleted, since other steam-vent tools may use it).
 
 > **Upgrading from v0.1.36:** the old password-based encryption (`config session-password`
 > and `AURELIA_SESSION_PASSWORD`) is gone. A `session.json` encrypted with a session password
-> can't be read any more. Aurelia tells you to run `aurelia login` again, which re-keys it to
-> the OS keyring.
+> can't be read any more. Since v0.3.0 it is treated like any other session Aurelia can't
+> decrypt: run `aurelia logout` (which removes the file) and then `aurelia login`.
 
 ## `logout`
 

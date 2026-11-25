@@ -30,7 +30,7 @@ etc. on disk. The launch must:
 2. **Deploy** the chosen DLLs into the prefix (symlinks into `system32`, done by
    `PreparePrefixStage` in symlink mode) and/or set `WINEDLLOVERRIDES` so Wine
    loads native DLLs instead of its builtins (`build_dll_overrides` plus the
-   by-name merge in `WineTkgRunner::build_env`).
+   by-name merge in `WineTkgRunner::build_env`, `src/launch/runners/wine_tkg/env.rs`).
 3. **Validate** that the effective stack matches what the user requested, that
    overrides aren't self-contradictory, and (post-launch) that runtime logs show
    evidence of the expected backend.
@@ -60,17 +60,17 @@ pub trait LaunchValidator: Send + Sync {
 
 Defined at `src/launch/validators/mod.rs:6-9`. Validators do not fail the launch:
 they push diagnostic warnings into the `PipelineContext` via
-`ctx.add_warning(code, message)` (`src/launch/pipeline.rs:239`). Each warning has
+`ctx.add_warning(code, message)` (`src/launch/context.rs:239`). Each warning has
 a stable machine-readable **code** (e.g. `INVARIANT_B_VIOLATION`) and a
 human-readable message.
 
 ### When validation runs in the pipeline
 
 Validators are registered in `LaunchPipeline::with_default_stages()`
-(`src/launch/pipeline.rs:667-672`), after the thirteen launch stages, and
+(`src/launch/pipeline.rs:84-89`), after the fourteen launch stages, and
 `LaunchPipeline::run` calls every validator **twice**: once before the first
-stage (`pipeline.rs:709-712`) and once more after spawn, verification and the
-log scan, on the final effective configuration:
+stage (`pipeline.rs:126-129`) and once more after spawn, verification and the
+log scan (`pipeline.rs:252-255`), on the final effective configuration:
 
 ```
 [validators, pre-stage pass]
@@ -109,9 +109,13 @@ parsed as `;`-separated `dll=mode` pairs. It raises:
 The `b` (builtin) check is the key heuristic: forcing builtin on a DLL that a
 translation layer wants to own native means the layer silently won't load.
 
-Since a25f77d the user's `WINEDLLOVERRIDES` no longer replaces Aurelia's
-computed string. `WineTkgRunner::build_env` merges it per DLL
+The user's `WINEDLLOVERRIDES` does not replace Aurelia's computed string
+(a25f77d). `WineTkgRunner::build_env` merges it per DLL
 (`merge_dll_overrides`), so the user entry wins only for the DLLs it names.
+A `WINEDLLOVERRIDES=...` assignment in the per-game launch options is merged the
+same way by the `UserLaunchOptions` stage (`wrap_command`,
+`src/launch/stages/user_launch_options.rs:135`, ea9b2fc). The validator only
+reads `env_variables`, not the launch options.
 
 ### `LaunchInvariantValidator`: invariants & evidence
 
@@ -158,13 +162,13 @@ a real fallback when there was simply nothing to scan.
 
 ## 3. dll_provider_resolver.rs (DETAILED)
 
-Source: `src/launch/dll_provider_resolver.rs` (~465 lines, tests in
-`dll_provider_resolver_tests.rs`). This module decides, per DLL, which copy on
-disk will be used.
+Source: `src/launch/dll_provider_resolver.rs` (~470 lines, tests in
+`src/launch/dll_provider_resolver/tests/priority.rs`). This module decides, per
+DLL, which copy on disk will be used.
 
 ### Target DLL set
 
-`DllProviderResolver::new()` (`dll_provider_resolver.rs:78`) seeds the set of
+`DllProviderResolver::new()` (`dll_provider_resolver.rs:84`) seeds the set of
 DLLs it tries to resolve:
 
 ```
@@ -178,37 +182,37 @@ nvapi, nvapi64, nvofapi64                  (NVAPI / Optical-Flow)
 `resolve()` takes one `DllResolveRequest` (`dll_provider_resolver.rs:62-71`):
 `game_exe_dir`, `runner_path`, `runner_components`, `d3d12_policy`,
 `target_arch`, and the optional custom DXVK / VKD3D / VKD3D-Proton roots.
-`ResolveDllProvidersStage` builds it (`resolve_dll_providers.rs:120-130`).
+`ResolveDllProvidersStage` builds it (`resolve_dll_providers.rs:126-136`).
 
 ### Provider tiers (priority order)
 
 `DllProvider` (`dll_provider_resolver.rs:36-43`) enumerates the sources, and
-`resolve_single` (`dll_provider_resolver.rs:206-297`) probes them **in this
+`resolve_single` (`dll_provider_resolver.rs:212-303`) probes them **in this
 order**, picking the first candidate whose file exists:
 
 | # | Provider | Where it looks | Ref |
 | --- | --- | --- | --- |
-| 1 | `GameLocal` | `<game_exe_dir>/<dll>` and `<game_exe_dir>/bin/<dll>` | `:218-232` |
-| 2 | `Custom` | User-configured custom DXVK/VKD3D/VKD3D-Proton dir (arch-filtered) | `:234-241`, `get_custom_dll_path :299` |
-| 3 | `Runner` | Translation layers bundled inside the Proton/Wine runner | `:243-256`, `get_runner_dll_path :384` |
-| 4 | `System` | Distro paths (`/usr/lib/dxvk/x64`, `/usr/lib/vkd3d-proton/x64`, `/usr/lib/x86_64-linux-gnu/...`, `/usr/lib64`, `/usr/lib/nvapi/x64`) | `:258-286` |
+| 1 | `GameLocal` | `<game_exe_dir>/<dll>` and `<game_exe_dir>/bin/<dll>` | `:224-238` |
+| 2 | `Custom` | User-configured custom DXVK/VKD3D/VKD3D-Proton dir (arch-filtered) | `:240-247`, `get_custom_dll_path :305` |
+| 3 | `Runner` | Translation layers bundled inside the Proton/Wine runner | `:249-262`, `get_runner_dll_path :390` |
+| 4 | `System` | Distro paths (`/usr/lib/dxvk/x64`, `/usr/lib/vkd3d-proton/x64`, `/usr/lib/x86_64-linux-gnu/...`, `/usr/lib64`, `/usr/lib/nvapi/x64`) | `:264-289` |
 
 Two additional `DllProvider` variants exist: `Internal` (capability satisfied by
 another layer, e.g. DXVK providing D3D10 core) and `None` (nothing found). When
 no candidate exists, `chosen_provider = None` and a `fallback_reason` string is
-recorded (`:288-297`).
+recorded (`:291-303`).
 
 ### Where runner-bundled DLLs come from
 
-`get_runner_dll_path` (`:384`) first derives the runner root via
-`crate::core::utils::derive_runner_root(runner_path)` (`src/core/utils.rs:1039`),
+`get_runner_dll_path` (`:390`) first derives the runner root via
+`crate::core::runner::derive_runner_root(runner_path)` (`src/core/runner.rs:498`),
 then matches the DLL to a *component family* and scans the family's layout
 subdirs under that root. The subdirs come from the shared layout constants in
 `src/compat/proton.rs`: `component_dll_subdirs(family)` (`proton.rs:147`)
 expands every `…/wine` lib root × arch dir, plus the bare component dir, for the
 families in `COMPONENT_FAMILIES` (`dxvk`, `vkd3d`, `vkd3d-proton`, `nvapi`,
 `proton.rs:132`). The same expansion fills `report.scan_roots`
-(`dll_provider_resolver.rs:120-128`), so it covers the Proton layouts seen in the
+(`dll_provider_resolver.rs:128-135`), so it covers the Proton layouts seen in the
 wild (Proton 11+, GE, CachyOS):
 
 ```
@@ -216,15 +220,15 @@ files/lib/wine/dxvk/x86_64-windows, files/lib/wine/vkd3d-proton/x86_64-windows,
 dist/lib/wine/..., lib/wine/..., lib64/wine/...   (and i386-windows variants)
 ```
 
-Component presence is gated by `crate::core::utils::RunnerComponents` (detected
-by `detect_runner_components` in the resolve stage): a DXVK DLL is only searched
-in the runner if `components.dxvk.is_some()`, NVAPI only if `components.nvapi`,
-etc. (`:400`, `:412`, `:434`, `:445-446`).
+Component presence is gated by `crate::core::components::RunnerComponents`
+(`src/core/components.rs:9`, detected by `detect_runner_components` in the resolve
+stage): a DXVK DLL is only searched in the runner if `components.dxvk.is_some()`,
+NVAPI only if `components.nvapi`, etc. (`:407`, `:420`, `:443`, `:455`).
 
 ### D3D12 provider selection (VKD3D-Proton vs. plain VKD3D)
 
 For the `d3d12` / `d3d12core` / `libvkd3d-*` DLLs, selection is governed by
-`crate::core::models::D3D12ProviderPolicy` (`:423-455`):
+`crate::core::models::D3D12ProviderPolicy` (`:431-465`):
 
 | Policy | Behaviour |
 | --- | --- |
@@ -233,7 +237,7 @@ For the `d3d12` / `d3d12core` / `libvkd3d-*` DLLs, selection is governed by
 | `Vkd3dWine` (plain) | Skip Proton and use plain VKD3D only |
 
 This is locked in by `test_d3d12_provider_selection`
-(`dll_provider_resolver_tests.rs:66-136`).
+(`src/launch/dll_provider_resolver/tests/priority.rs:66`).
 
 ### Architecture filtering
 
@@ -241,10 +245,10 @@ Both the custom and runner lookups filter candidate subdirs by
 `crate::core::models::ExecutableArchitecture` (detected from the PE header by
 `detect_exe_architecture`):
 
-- **Custom dirs** (`get_custom_dll_path`, `:322-336`) are filtered strictly:
+- **Custom dirs** (`get_custom_dll_path`, `:328-342`) are filtered strictly:
   `X86` keeps `i386-windows`/`x32`/the root, `X86_64` keeps
   `x86_64-windows`/`x64`/the root.
-- **Runner dirs** (`find_in_runner_paths`, `:351-382`) only drop paths that are
+- **Runner dirs** (`find_in_runner_paths`, `:357-388`) only drop paths that are
   *unambiguously* the wrong bitness (`is_definitely_64bit` / `is_definitely_32bit`,
   `:8-16`): an `X86` game drops `x86_64`/`lib64` paths, an `X86_64` game drops
   `i386` paths, and bare component dirs stay. An unknown architecture keeps every
@@ -254,7 +258,7 @@ This prevents wiring a 64-bit DLL into a 32-bit game.
 
 ### Output: `DllResolution` and `ComponentScanReport`
 
-`resolve()` (`:97`) returns `(Vec<DllResolution>, ComponentScanReport)`.
+`resolve()` (`:103`) returns `(Vec<DllResolution>, ComponentScanReport)`.
 
 - **`DllResolution`** (`:46-52`): per-DLL `name`, `chosen_provider`,
   `chosen_path`, `fallback_reason`, and the full `candidates` list
@@ -262,59 +266,63 @@ This prevents wiring a 64-bit DLL into a 32-bit game.
 - **`ComponentScanReport`** (`:19-25`): runner binary/root, all scan roots,
   detected component versions/sources (`components_found`), and warnings. After
   resolution, runner-provided DLLs are matched back to their component family so
-  the report shows *which* bundled DLL satisfied each layer (`:182-200`). The
+  the report shows *which* bundled DLL satisfied each layer (`:188-206`). The
   report is serialized to `<session>/component_scan.json`
-  (`resolve_dll_providers.rs:203-208`).
+  (`resolve_dll_providers.rs:209-214`).
 
 ### How the decisions become real overrides / deployments
 
 The resolver only *decides*. Two downstream mechanisms enact the decision:
 
-1. **`build_dll_overrides`** (`src/core/utils.rs:1587-1675`) constructs the base
-   `WINEDLLOVERRIDES` string. Highlights:
+1. **`build_dll_overrides`** (`src/core/dll_overrides.rs:125-214`) constructs the
+   base `WINEDLLOVERRIDES` string from one `DllOverrideInputs` struct (`:113`).
+   Highlights:
    - DXVK DLLs get `n,b` normally, or `n` in **strict DXVK** mode
-     (`utils.rs:1655`). If the game ships its own copy locally and we're not
+     (`dll_overrides.rs:194`). If the game ships its own copy locally and we're not
      strict, the override is **skipped** so Wine's exe-dir-first search naturally
-     wins (`utils.rs:1639-1663`).
+     wins (`dll_overrides.rs:178-202`).
    - `force_builtin_d3d` forces every D3D DLL to `=b` (builtin), used to undo a
-     stale native DLL left in `system32` (`utils.rs:1621-1637`).
+     stale native DLL left in `system32` (`dll_overrides.rs:160-176`).
    - Outside **host-bridge** Steam mode it neutralises Steam client DLLs
      (`steamclient=n`, `steam_api=n`, `lsteamclient=`, etc.). In host-bridge mode
-     (the runner passes `steam_mode == SteamMode::HostBridge`) these are left to
-     Proton's defaults so `lsteamclient` bridges to the host client
-     (`utils.rs:1597-1614`).
+     (the runner passes `steam_mode == SteamMode::HostBridge` as `steam_enabled`)
+     these are left to Proton's defaults so `lsteamclient` bridges to the host
+     client (`dll_overrides.rs:141-153`).
 
-   `WineTkgRunner::build_env` (`src/infra/runners/wine_tkg.rs:615-674`) then adds
-   `=n` for resolved `GameLocal`, non-symlinked `Custom` and runner nvapi DLLs,
-   and the registry DLL fixups, all merged **by DLL name**
-   (`merge_dll_overrides` / `dll_override_names` / `fill_dll_overrides`,
-   `utils.rs:1521-1585`, a25f77d and 5736d27). Before this, a native entry was
-   appended as a second group for a DLL that already had one, and a fixup or
-   user `WINEDLLOVERRIDES` replaced the whole computed string. See
+   `wine_dll_overrides` (`src/launch/runners/wine_tkg/env.rs:201-285`, called from
+   `WineTkgRunner::build_env`) then adds `=n` for resolved `GameLocal`,
+   non-symlinked `Custom` and runner nvapi DLLs, and the registry DLL fixups, all
+   merged **by DLL name** (`merge_dll_overrides` / `dll_override_names` /
+   `fill_dll_overrides`, `dll_overrides.rs:46-101`, a25f77d and 5736d27). A fixup
+   env or user `WINEDLLOVERRIDES` is merged later in `apply_env_overrides`
+   (`env.rs:547-615`), and one given in the launch options by the
+   `UserLaunchOptions` stage. See
    [09 §3.7](Architecture-09-Launch-Pipeline#37-buildenvironment-stagesbuild_environmentrs).
-2. **`deploy_dll_symlinks`** (`src/core/utils.rs:1911`) symlinks each DLL resolved to
+2. **`deploy_dll_symlinks`** (`src/core/dll_symlinks.rs:49`) symlinks each DLL resolved to
    a `Runner` or `Custom` provider into `drive_c/windows/system32` (or `syswow64`
    for a 32-bit game in a 64-bit prefix). Invoked by `PreparePrefixStage` in symlink mode
-   (`src/launch/stages/prepare_prefix.rs:46-61`), on the prefix returned by
-   `wineprefix_for_game` for the game's own library.
+   (`src/launch/stages/prepare_prefix.rs:54-65`), on the prefix returned by
+   `wineprefix_for_game` (`src/core/paths.rs:59`): the prefix in the game's own
+   library, or `<DIR>/pfx` when the game has a custom prefix
+   (`aurelia config game <id> --prefix <DIR>`).
 
 The runner finally inserts the computed `WINEDLLOVERRIDES` into the process env
-(`wine_tkg.rs:674`).
+(`wine_tkg/env.rs:90`).
 
 ---
 
-## 4. verification_tests.rs
+## 4. Verification tests
 
-Source: `src/launch/verification_tests.rs`. These are end-to-end pipeline tests
+Source: `src/launch/tests/verification.rs`. These are end-to-end pipeline tests
 using a `MockRunner` whose spec runs `sh -c "exit 0"` or `sh -c "sleep 10"`. They
 run a minimal pipeline containing only `SpawnProcessStage` and assert on the
 resulting `ctx.verification` state and the written summary JSON.
 
 | Test | What it locks in | Ref |
 | --- | --- | --- |
-| `test_launch_verification_early_exit` | A process that exits at once yields `status == "failed_after_spawn"`, records `process_lifetime_ms` and `exit_code == Some(0)`, and the session summary contains `"result": "Failure"` / `"status": "failed_after_spawn"` | `verification_tests.rs:83-96` |
-| `test_launch_verification_success` | A long-lived process yields `status == "verified"`, records a lifetime, and writes `"result": "Success"` / `"status": "verified"` | `verification_tests.rs:98-115` |
-| `test_background_steam_signal_then_exit_within_grace_is_early_exit` / `test_background_steam_alive_after_grace_is_ready` | `wine_tkg::reclassify_after_grace`: a background Steam that fired a readiness signal but exited within the grace window is an early exit, one still alive is ready (unix only) | `verification_tests.rs:117-165` |
+| `test_launch_verification_early_exit` | A process that exits at once yields `status == "failed_after_spawn"`, records `process_lifetime_ms` and `exit_code == Some(0)`, and the session summary contains `"result": "Failure"` / `"status": "failed_after_spawn"` | `verification.rs:90-103` |
+| `test_launch_verification_success` | A long-lived process yields `status == "verified"`, records a lifetime, and writes `"result": "Success"` / `"status": "verified"` | `verification.rs:105-122` |
+| `test_background_steam_signal_then_exit_within_grace_is_early_exit` / `test_background_steam_alive_after_grace_is_ready` | `wine_tkg::reclassify_after_grace`: a background Steam that fired a readiness signal but exited within the grace window is an early exit, one still alive is ready (unix only) | `verification.rs:131-172` |
 
 These guarantee the post-launch verification signals that
 `LaunchInvariantValidator` later keys off (`failed_after_spawn`, `verified`,
@@ -334,14 +342,16 @@ These guarantee the post-launch verification signals that
 | `DllProvider` (enum) | `dll_provider_resolver.rs:36` | Provider tiers |
 | `DllResolution`, `DllCandidate` | `dll_provider_resolver.rs:46,55` | Resolution result + candidate |
 | `ComponentScanReport` | `dll_provider_resolver.rs:19` | Scan diagnostics → `component_scan.json` |
-| `ResolveDllProvidersStage` | `src/launch/stages/resolve_dll_providers.rs:6` | Pipeline stage that calls the resolver, applies NVAPI toggle, enforces strict DXVK capability check, populates `ctx.dll_resolutions` |
-| `build_dll_overrides` | `src/core/utils.rs:1587` | Builds the base `WINEDLLOVERRIDES` |
-| `merge_dll_overrides` / `fill_dll_overrides` | `src/core/utils.rs:1530`, `:1567` | By-name merge (entries win / only fill gaps) |
-| `deploy_dll_symlinks` / `cleanup_dll_symlinks` | `src/core/utils.rs:1911`, `:2009` | Symlinks resolved DLLs into `system32` / removes them |
-| `derive_runner_root` | `src/core/utils.rs:1039` | Runner-root derivation used by resolver |
-| `detect_runner_components` / `RunnerComponents` | `src/core/utils.rs:1054` | Detects which layers a runner bundles |
+| `ResolveDllProvidersStage` | `src/launch/stages/resolve_dll_providers.rs:10` | Pipeline stage that calls the resolver, applies NVAPI toggle, enforces strict DXVK capability check, populates `ctx.dll_resolutions` |
+| `build_dll_overrides` / `DllOverrideInputs` | `src/core/dll_overrides.rs:125`, `:113` | Builds the base `WINEDLLOVERRIDES` |
+| `merge_dll_overrides` / `fill_dll_overrides` | `src/core/dll_overrides.rs:55`, `:92` | By-name merge (entries win / only fill gaps) |
+| `wine_dll_overrides` | `src/launch/runners/wine_tkg/env.rs:201` | Adds resolver and fixup entries to the base string |
+| `wrap_command` | `src/launch/stages/user_launch_options.rs:135` | Merges a launch-option `WINEDLLOVERRIDES` per DLL |
+| `deploy_dll_symlinks` / `cleanup_dll_symlinks` | `src/core/dll_symlinks.rs:49`, `:147` | Symlinks resolved DLLs into `system32` / removes them |
+| `derive_runner_root` | `src/core/runner.rs:498` | Runner-root derivation used by resolver |
+| `detect_runner_components` / `RunnerComponents` | `src/core/components.rs:40`, `:9` | Detects which layers a runner bundles |
 | `COMPONENT_FAMILIES` / `component_dll_subdirs` | `src/compat/proton.rs:132`, `:147` | Shared runner layout constants |
-| `add_warning` | `src/launch/pipeline.rs:239` | Sink for validator warnings |
+| `add_warning` | `src/launch/context.rs:239` | Sink for validator warnings |
 
 **Data flow:**
 
@@ -352,6 +362,7 @@ ResolveDllProvidersStage        → detect_runner_components(...) (DXVK/VKD3D/NV
 PreparePrefixStage              → deploy_dll_symlinks(ctx.dll_resolutions, ...)
 BuildCommand (runner.build_env) → build_dll_overrides(...) + by-name merges
                                   → ctx.command_spec.env[WINEDLLOVERRIDES]
+UserLaunchOptions               → merges a launch-option WINEDLLOVERRIDES per DLL
 SpawnProcess + verification     → ctx.verification, ctx.graphics_stack.runtime_evidence
 OverrideConflictValidator       → reads ctx.user_config overrides
 LaunchInvariantValidator        → reads ctx.graphics_stack + command_spec + dll_resolutions + verification
@@ -378,8 +389,8 @@ umu-specific skip in `ResolveDllProvidersStage`, `PreparePrefixStage` or the
 validators. That makes the following overlaps relevant for umu launches:
 
 1. **Double ownership of `WINEDLLOVERRIDES`.** Aurelia builds the override
-   string in `build_dll_overrides` (`src/core/utils.rs:1587`) and the runner
-   injects it (`wine_tkg.rs:674`). umu/protonfixes may *also* set or append
+   string in `build_dll_overrides` (`src/core/dll_overrides.rs:125`) and the runner
+   injects it (`wine_tkg/env.rs:90`). umu/protonfixes may *also* set or append
    `WINEDLLOVERRIDES`. If umu wins last, Aurelia's `INVARIANT_B`/`INVARIANT_C`
    checks could fire (or, worse, *not* fire) because the env the validator reads
    (`ctx.command_spec.env`) may not be the env that actually reaches the game.
@@ -388,7 +399,7 @@ validators. That makes the following overlaps relevant for umu launches:
 
 2. **Double DLL deployment into `system32`.** Aurelia symlinks resolved DLLs
    into `drive_c/windows/system32` (`deploy_dll_symlinks`,
-   `src/core/utils.rs:1911`). protonfixes can *copy* its own DXVK/VKD3D builds
+   `src/core/dll_symlinks.rs:49`). protonfixes can *copy* its own DXVK/VKD3D builds
    into the same prefix. Last writer wins on disk, which can mean the file the
    game loads differs from `DllResolution.chosen_path`. This is exactly the
    situation `INVARIANT_C_MISMATCH` (`invariants.rs:126-153`) and the

@@ -19,8 +19,11 @@ aurelia list [-i] [-s <TEXT>] [-c <NAME>] [-o] [-u] [--json]
 | `-u, --check-updates` | Compute `update_available` for installed games by comparing local and remote depot manifests (owned and Family-Shared). One manifest fetch per game, so slower than a plain listing. Off by default. |
 | `-j, --json` | Emit JSON instead of a table. |
 
-The `STATUS` column shows `installed`, `update` (installed with an update available), or
-`-` (not installed). A non-default branch is shown in brackets after the name.
+The `STATUS` column shows `installed`, `update` (installed with an update available),
+`mismatch` (with `--check-updates`: nothing newer to download, but Steam wants a different
+depot set, see [`update`](Usage-Installation-and-Maintenance#update)), or `-` (not
+installed). A non-default branch is shown in brackets after the name. The `--json` output
+carries the same as the `update_available` and `steam_config_mismatch` booleans.
 
 The `COLLECTIONS` column lists the [collections](Usage-Collections) each game belongs to
 (comma-joined names of the **static** collections whose membership includes it, while dynamic
@@ -59,7 +62,9 @@ the Steam Families shared-library list, and, for installed games, comparing the
 For **installed** games the `--json` output also carries a `platform` field
 (`"windows"`, `"linux"` or `"macos"`), the platform of the depot actually on disk,
 detected from the installed files. It tells a driver whether the game runs natively or
-through Proton without re-deriving it (`null` when not installed or undetermined).
+through Proton without re-deriving it (`null` when not installed or undetermined). They
+also carry `size_on_disk`, the installed size in bytes as recorded in the game's
+`appmanifest` (`SizeOnDisk`). It is `null` for a game that is not installed.
 
 ```bash
 aurelia list

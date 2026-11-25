@@ -3,7 +3,7 @@
 > **Audience:** anyone touching how Aurelia routes a Windows/Proton game through
 > [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (`umu-run`). umu is
 > **not** a separate implementation of the [`Runner` trait](Architecture-11-Proton-Runners#3-the-runner-trait-the-key-abstraction).
-> An earlier `UmuRunner` (`src/infra/runners/umu.rs`) was replaced by the plugin design
+> An earlier `UmuRunner` (its own `umu.rs` runner file) was replaced by the plugin design
 > described here (c2db764): umu *wraps* the normal `WineTkgRunner` Proton launch, the way
 > luxtorpeda is a downloaded plugin but *replaces* the runner.
 
@@ -29,11 +29,11 @@ points it at, and invokes `umu-run` over a process boundary.
 | Download / discovery | `src/compat/umu.rs` (`installed`, `install`, `ensure_installed`, `uninstall`) |
 | Shared plugin download manager | `src/compat/plugin.rs` (`PluginSpec`, `managed_install`, `ensure_managed`, `install_payload`) |
 | Selection | `src/launch/stages/resolve_components.rs` (`wants_umu`) |
-| Command + env | `src/infra/runners/wine_tkg.rs` (`WineTkgRunner::build_command`, `use_umu` branch) |
-| Context fields | `PipelineContext.force_umu` / `use_umu` / `umu_run` (`src/launch/pipeline.rs`), `LaunchContext.use_umu` / `umu_run` (`src/infra/runners/trait.rs`) |
+| Command + env | `src/launch/runners/wine_tkg/mod.rs` (`WineTkgRunner::build_command`, `use_umu` branch) |
+| Context fields | `PipelineContext.force_umu` / `use_umu` / `umu_run` (`src/launch/context.rs`), `LaunchContext.use_umu` / `umu_run` (`src/launch/runners/runner.rs`) |
 | Config surface | `src/core/config.rs` (`GameRunner::Umu`, `umu_enabled`, `umu_path`) |
-| CLI surface | `src/cli.rs` (`UmuCommand`, `play --umu`, `config game --umu`/`--no-umu`), handlers in `src/commands/plugins.rs` |
-| Unit tests | `src/compat/umu_tests.rs`, `src/compat/plugin_tests.rs` |
+| CLI surface | `src/app/cli/compat.rs` (`UmuCommand`), `src/app/cli/mod.rs` (`play --umu`), `src/app/cli/config.rs` (`config game --umu`/`--no-umu`), handlers in `src/app/commands/plugins.rs` |
+| Unit tests | `src/compat/umu/tests/discovery.rs`, `src/compat/plugin/tests/assets.rs` |
 
 ---
 
@@ -59,14 +59,14 @@ points it at, and invokes `umu-run` over a process boundary.
 
 ## 3. Selection
 
-`wants_umu` (`resolve_components.rs:222-233`) is true when either a one-off `--umu` flag
+`wants_umu` (`resolve_components.rs:225-238`) is true when either a one-off `--umu` flag
 (`ctx.force_umu`) is set, **or** the master toggle `umu_enabled` is on **and** the game is
 pinned to `GameRunner::Umu` in its `GameConfig`.
 
-`ResolveComponentsStage` then (`resolve_components.rs:255-283`):
+`ResolveComponentsStage` then (`resolve_components.rs:258-297`):
 
 1. Fails a one-off `--umu` on a non-Linux host with a `Validation` error
-   (`play` already bails earlier in `src/commands/launch.rs`).
+   (`play` already bails earlier in `src/app/commands/launch.rs`).
 2. On Linux with `wants_umu`, resolves `umu-run` via `ensure_installed(umu_path)` (a failure
    is a `Runner` error, "failed to resolve the umu-launcher plugin") and sets
    `ctx.use_umu = true` and `ctx.umu_run = Some(<absolute umu-run>)`.
@@ -93,12 +93,13 @@ sub-command and no `proton` wrapper**. Everything else is driven by environment 
 [env] [wrappers…] umu-run <path-to-game.exe> [launch_info args…] [extra args…]
 ```
 
-`WineTkgRunner::build_command` (`wine_tkg.rs:1010-1127`) produces the `CommandSpec`:
+`WineTkgRunner::build_command` (`wine_tkg/mod.rs:119-222`) produces the `CommandSpec`:
 
-- **program**: `ctx.umu_run`, the absolute plugin-resolved path (`wine_tkg.rs:1052-1064`).
+- **program**: `ctx.umu_run`, the absolute plugin-resolved path (`wine_tkg/mod.rs:162-173`).
   `build_runner_command` is skipped. A missing path is a `Runner` error.
 - **args**: `[ <exe>, <LaunchInfo.arguments…> ]`. User launch options are applied later by
-  the `UserLaunchOptions` stage: `NAME=value` words go into the env, wrappers before
+  the `UserLaunchOptions` stage: `NAME=value` words go into the env (a
+  `WINEDLLOVERRIDES` there is merged into the computed string per DLL), wrappers before
   `%command%` wrap `umu-run`, and extra words are appended (with `-mangohud`/`--mangohud`
   dropped; MangoHud is handled via env).
 - **cwd**: the game working dir (`LaunchContext::game_paths`: VDF `workingdir`, else the
@@ -113,7 +114,7 @@ the `umu-run` command the same way it wraps `proton run`.
 
 ## 5. Environment contract
 
-After `build_env`, `build_command` adds (`wine_tkg.rs:1114-1124`):
+After `build_env`, `build_command` adds (`wine_tkg/mod.rs:209-219`):
 
 | Env var | Value | Why |
 | --- | --- | --- |
@@ -126,8 +127,8 @@ including:
 
 | Env var | Value |
 | --- | --- |
-| `WINEPREFIX` | `effective_game_prefix(ctx)` (`wineprefix_for_game`) |
-| `STEAM_COMPAT_DATA_PATH` | `<game's library>/steamapps/compatdata/<appid>`, in the library that holds the game (c60ca8e) |
+| `WINEPREFIX` | `effective_game_prefix(ctx)` (`wineprefix_for_game`). `<DIR>/pfx` for a game with a custom prefix (`aurelia config game <id> --prefix <DIR>`) |
+| `STEAM_COMPAT_DATA_PATH` | `<game's library>/steamapps/compatdata/<appid>`, in the library that holds the game (c60ca8e), or the custom prefix `<DIR>` |
 | `STEAM_COMPAT_APP_ID` / `SteamAppId` / `SteamGameId` | `<appid>`. **Required** for `stop`'s `/proc/*/environ` sweep to find re-parented Proton/game children ([15](Architecture-15-Utils-and-Misc)). |
 | `STEAM_COMPAT_CLIENT_INSTALL_PATH` | host Steam / in-Wine Steam / fake-steam trap, per the resolved Steam mode |
 | `WINEDLLOVERRIDES`, `WINEDLLPATH`, `WINEPATH` | Aurelia's computed values (§6) |
@@ -149,7 +150,7 @@ Under umu the launch still goes through every `WineTkgRunner` step, so Aurelia k
 what it does for a direct Proton launch:
 
 - `WineTkgRunner::prepare_prefix` runs unchanged: it creates the game prefix and the
-  game's `compatdata/<appid>` dir, starts the in-Wine Windows Steam runtime when the Steam
+  game's `compatdata/<appid>` dir (or the game's custom prefix dir), starts the in-Wine Windows Steam runtime when the Steam
   mode selects it, and writes `steam_appid.txt` if the game ships none.
 - `ResolveDllProvidersStage`, the prefix symlink step (when `use_symlinks_in_prefix`) and
   the `WINEDLLOVERRIDES`/`WINEDLLPATH` construction all run. There is no umu-specific skip.
@@ -185,14 +186,14 @@ layers for that game.
 
 ## 8. Tests
 
-- `src/compat/umu_tests.rs`: `find_entry_root` finds `umu-run` in the base dir or the
+- `src/compat/umu/tests/discovery.rs`: `find_entry_root` finds `umu-run` in the base dir or the
   tarball's top-level subdir; a custom path may be the `umu-run` binary or a directory; a
   dir without `umu-run` is `None`; a tarball asset is picked over its checksum.
-- `src/compat/plugin_tests.rs`: archive selection (`umu_zipapp_plain_tar_is_picked`,
+- `src/compat/plugin/tests/assets.rs`: archive selection (`umu_zipapp_plain_tar_is_picked`,
   `compressed_tarball_beats_plain_tar`, `checksums_and_packages_are_not_archives`).
-- `tests/runner_root_derivation.rs` and `tests/compat_discovery.rs` cover the
+- `tests/compat_runner_root.rs` and `tests/compat_discovery.rs` cover the
   `derive_runner_root` → `PROTONPATH` and component-discovery helpers. See
   [16](Architecture-16-Tests).
 
 There is no test that builds a full umu `CommandSpec`; the runner tests in
-`src/infra/runners/tests.rs` construct `LaunchContext` with `use_umu: false`.
+`src/launch/runners/wine_tkg/tests/build_env.rs` construct `LaunchContext` with `use_umu: false`.

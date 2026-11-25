@@ -19,6 +19,7 @@ branches on get their own exit code, so it can react without parsing messages:
 | `84` | `input_closed`: a `--json` driver closed stdin while Aurelia waited on it. |
 | `85` | `disk_full`: no space or quota left on the target drive. |
 | `86` | `offline`: no network route or DNS, or Steam is unreachable and Aurelia fell back to its cached library. |
+| `87` | `steam_config_mismatch`: `update` found nothing newer, but Steam wants a different depot set for the game (another language or compatibility tool). See [`update`](Usage-Installation-and-Maintenance#update). |
 | `1` | Any other failure. |
 
 `aurelia capabilities` lists every error type with its exit code and hint, see
