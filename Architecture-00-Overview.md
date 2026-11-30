@@ -258,8 +258,8 @@ Proton path does *not* do (Aurelia now ships umu as an opt-in plugin, see [17]):
 
 1. **The Steam Linux Runtime container** (pressure-vessel / `SteamLinuxRuntime_sniper`):
    Aurelia currently launches Proton/Wine directly *without* the SLR container, so games
-   relying on the container's bundled libraries can mis-behave (the README's Luxtorpeda
-   note explicitly calls this out). umu sets the container up automatically.
+   relying on the container's bundled libraries can mis-behave. umu sets the container up
+   automatically.
 2. **protonfixes**: a community database of per-game launch fixes, keyed by `GAMEID` +
    `STORE`, applied automatically. Aurelia sets `GAMEID` to the plain app id and no `STORE`.
 

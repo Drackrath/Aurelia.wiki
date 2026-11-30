@@ -1,6 +1,8 @@
 **[Home](Home)**
 
 **Users**
+- [Quick-Start](Quick-Start)
+- [Features](Features)
 - [Usage](Usage)
   - [Global behavior](Usage-Global-Behavior)
   - [Authentication](Usage-Authentication)

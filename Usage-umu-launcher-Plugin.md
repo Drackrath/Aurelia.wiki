@@ -47,3 +47,22 @@ aurelia play 1245620 --umu --proton GE-Proton9-20   # choose which Proton umu ru
 The path is stored as `umu_path` in the launcher config. `--umu` is Linux-only and conflicts
 with `--windows`/`--native-engine`. It **combines** with `--proton`, which selects the Proton
 build umu runs the game through.
+
+### Using another umu, variables and native games
+
+- `play --umu-run <PATH>` uses an existing `umu-run` for one launch (for example Heroic's
+  `~/.config/heroic/tools/runtimes/umu/umu_run.py`) without enabling the plugin or
+  downloading anything.
+- Without a configured path or managed copy, a `umu-run` on `PATH` is used before anything
+  is downloaded.
+- `play --umu-env KEY=VALUE` passes variables to umu and overrides Aurelia's `GAMEID` and
+  `PROTONPATH`.
+- Native Linux games launched through umu run in a Steam Linux Runtime container:
+  `umu-scout` for 32-bit games, `umu-sniper` otherwise, or the runtime named by
+  `--umu-env PROTONPATH=umu-soldier|umu-steamrt4|…`. umu releases older than 1.3 only know
+  Proton and reject these runtime names.
+
+```bash
+aurelia play 70 --umu-run ~/.config/heroic/tools/runtimes/umu/umu_run.py
+aurelia play 70 --umu-env PROTONPATH=umu-steamrt4
+```

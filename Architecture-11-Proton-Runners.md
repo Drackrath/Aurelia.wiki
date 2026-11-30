@@ -556,6 +556,14 @@ download, its own prefix/compat data, and its own engine-picker UI.
 | `build_command` (`:83`) | `ensure_installed` → entry binary, invoked Steam-compat-tool style: `luxtorpeda run <game.exe> [args]` (user launch options are applied later by the `UserLaunchOptions` stage). `cwd` = game working dir. |
 | `launch` (`:112`) | Plain spawn, stdout/stderr through `relay::child_stdio()`, child wrapped with `relay::attach`. |
 
+After `build_command`, `ApplyLinuxRuntimeStage` (`src/launch/stages/linux_runtime.rs`) reads
+`require_tool_appid` from luxtorpeda's `toolmanifest.vdf` (sniper since the Codeberg
+releases), wraps the command in that runtime's `_v2-entry-point`, adds the luxtorpeda root to
+`STEAM_COMPAT_TOOL_PATHS` and turns the `run` verb into `waitforexitandrun`, like Steam. The
+pre-launch install (`needed_runtime` in `src/steam_client/linux_runtime.rs`) fetches the
+plugin and the runtime first. The native-game runtime pick (`ResolveLinuxRuntimeStage`) still
+skips luxtorpeda launches.
+
 Key contrast with `WineTkgRunner`: **no `WINEPREFIX`, no `WINE*` vars, no DLL
 override logic, no Steam bridge**: luxtorpeda handles all of that internally.
 This shows the trait accommodates very different runners as long as they return a

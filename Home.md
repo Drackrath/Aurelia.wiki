@@ -18,6 +18,8 @@ The repository's own [README](https://github.com/Drackrath/Aurelia#readme) cover
 
 | Page | Contents |
 |---|---|
+| [Quick-Start](Quick-Start) | Per-OS setup (Linux, Windows, macOS) and a condensed command cheat sheet |
+| [Features](Features) | What works today, area by area |
 | [Usage](Usage) | Full reference for every command and flag (index, with one page per area listed below) |
 | [Windows Steam Runtime](Windows-Steam-Runtime) | The self-contained Wine Steam prefix (`steam-runtime`): setup, requirements, troubleshooting |
 
