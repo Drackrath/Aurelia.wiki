@@ -50,7 +50,7 @@ List your Steam friends with display name, online status, and current game.
 aurelia friends [--json]
 ```
 
-The text view is a `STATUS / STEAMID / NAME / GAME` table, where `STATUS` is the persona
+The text view is a `Status / SteamId / Name / Game` table, where `Status` is the persona
 state (`online`, `offline`, `busy`, `away`, `snooze`, `looking to trade`, `looking to
 play`, or `invisible` for your own invisible presence). The `--json` output is an array of `{ "steam_id", "relationship", "persona_name",
 "persona_state", "game_app_id", "game_name" }` (only accepted friends, `relationship` 3,
@@ -136,7 +136,7 @@ aurelia wishlist remove <APP_ID> [--json]
 | `-c, --country <CC>` (alias `--cc`) | Price region. Defaults to [`config country`](Usage-Configuration#config-country), then the system locale, then `US`. |
 | `-l, --lang <LANG>` (alias `--language`) | Language for names. |
 
-The table shows `#` (your wishlist rank), `APPID`, `PRICE`, `DISCOUNT`, `ADDED` and `NAME`,
+The table shows `Rank` (your wishlist rank), `AppId`, `Price`, `Discount`, `Added` and `Name`,
 with prices from one batched store lookup. A wishlisted app that is no longer on the store
 reads `(not on the store)`. Steam only lets you read **friends'** wishlists: anyone else's
 fails with a privacy error (`"type": "privacy_restricted"`), and so does a friend's wishlist

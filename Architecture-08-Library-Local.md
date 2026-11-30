@@ -40,7 +40,7 @@ emits a single `GameLibrary` of `LibraryGame` rows that drive `aurelia list`. To
 ```
 network/cache owned games ─┐
                            ├─► build_game_library ─► GameLibrary { Vec<LibraryGame> }
-on-disk appmanifest scan ──┘        (src/library/mod.rs:803)
+on-disk appmanifest scan ──┘        (src/library/mod.rs:827)
 ```
 
 ---
@@ -65,7 +65,7 @@ mirrors Heroic's `ignoredSteamAppIds`/`ignoredSteamAppNamePrefixes`. Tests in
 ### 2.2 Building the merged library: `build_game_library`
 
 `build_game_library(owned, installed_info, steam_id)` → `GameLibrary`
-(`src/library/mod.rs:803`).
+(`src/library/mod.rs:827`).
 
 Two passes:
 
@@ -84,7 +84,10 @@ result is sorted by name.
 
 `online_required` and `platform` are left `None` here, and `steam_config_mismatch` /
 `update_queued` are `false`. `online_required` is populated later on demand (see
-[§2.3](#23-online-required-heuristic)).
+[§2.3](#23-online-required-heuristic)). `list` fills `platform` for installed games by a
+bounded breadth-first walk of the install dir (`detect_installed_platform`,
+`src/app/commands/library.rs:101`): an `.app` bundle's `Contents/Info.plist` means `macos`
+(since v0.4.0), a `.exe` means `windows`, neither means `linux`.
 
 **Installed size.** `size_on_disk` is `Some(SizeOnDisk)` from the appmanifest for an
 installed game and `None` for one that is not installed. `LibraryGame` is serialized as
@@ -93,8 +96,8 @@ is, so `aurelia list --json` reports it as `size_on_disk` (bytes, or `null`).
 ### 2.3 Online-required heuristic
 
 `build_game_library` does not compute it. `online_required` is filled by
-`aurelia list --online` (`cmd_list`, `src/app/commands/library.rs:185-206`), which calls
-`client.fetch_online_required(app_id)` (`src/steam_client/library.rs:273`) →
+`aurelia list --online` (`cmd_list`, `src/app/commands/library.rs:288-309`), which calls
+`client.fetch_online_required(app_id)` (`src/steam_client/library.rs:276`) →
 `steam_client::category_online_required` (`src/steam_client/categories.rs:58`): a game is
 "online required" when it has online multiplayer/MMO/online-co-op categories **and** no
 single-player category. Requires an authenticated, online session. Otherwise the column
@@ -152,15 +155,18 @@ in the `libraryfolders` block) and the **modern** `"<n>" { "path" "..." }` form 
 `path` key whose parent block has a numeric key, so the sibling `apps` block is ignored).
 Values are VDF-unescaped (`unescape_vdf`), so `D:\\SteamLibrary` becomes `D:\SteamLibrary`.
 
-**appmanifest parsing** (`parse_app_manifest_info`, `src/library/mod.rs:756`): delegates to
+**appmanifest parsing** (`parse_app_manifest_info`, `src/library/mod.rs:780`): delegates to
 `crate::core::acf::parse_app_manifest` for `appid`, `installdir`, `name`, `LastOwner`,
 `StateFlags`, `LastUpdated`, `buildid`, `SizeOnDisk` and the `BetaKey` → `active_branch`
 (see [§2.6](#26-coreacfrs-appmanifest-parsing)). Rules:
 - **Installed gate**: only counted installed if the manifest is fully installed
   (`fully_installed()`, `StateFlags & 4`), which prevents a cancelled partial download
   (StateUpdateRequired only) from reporting as installed.
-- **Install path** = `<manifest dir>/common/<installdir>`. If that folder is missing,
-  `probe_install_dir_by_appid` (`src/library/mod.rs:738`) looks for a folder under
+- **Install path** = `<manifest dir>/common/<installdir>`, or since v0.4.0
+  `<manifest dir>/music/<installdir>` when only that exists, where Steam puts soundtracks
+  (`resolve_install_dir`, `src/library/mod.rs:737`; `is_music_install`, `:749`, lets `list`
+  report such an install as `Soundtrack`). If neither folder exists,
+  `probe_install_dir_by_appid` (`src/library/mod.rs:762`) looks for a folder under
   `common/` whose `steam_appid.txt` holds the app id.
 
 If `windows_steam_discovery_enabled` is set, `scan_installed_app_info` also scans the
@@ -262,7 +268,7 @@ the TCP servers that speak Steam's binary protocol, which the Steam client
 | `fallback_cm_endpoints()` | `src/web/cm_list.rs:49` | Parses `DEFAULT_CM_ENDPOINTS` (`src/web/cm_list.rs:5`, five `:27017` IPs). |
 | `CmListResponseEnvelope` / `CmListResponse` | `src/web/cm_list.rs:14`, `:19` | serde shapes for the Steam Directory JSON. |
 
-Consumer: `src/steam_client/client.rs:314` calls `get_cm_endpoints().await` to obtain the
+Consumer: `src/steam_client/client.rs:328` calls `get_cm_endpoints().await` to obtain the
 TCP server pool before connecting.
 
 ---
@@ -288,13 +294,13 @@ aurelia list  (src/app/commands/library.rs, load_library in src/app/commands/com
    [--online] fetch_online_required → category_online_required fills online_required
 
 steam_client / manage / manifests
-   library::all_library_roots          (src/steam_client/mod.rs:241, manage.rs:173, manifests.rs:26)
+   library::all_library_roots          (src/steam_client/mod.rs:249, manage.rs:208, manifests.rs:51)
 
 core::paths / core::runner (prefix + Proton runner lookup)
    library::steam_root_candidates, library::library_folder_paths  (game_library_root_in, runner_library_roots)
 
 steam_client::client
-   cm_list::get_cm_endpoints           (src/steam_client/client.rs:314)
+   cm_list::get_cm_endpoints           (src/steam_client/client.rs:328)
 ```
 
 ---
@@ -310,17 +316,19 @@ Both are already resolvable in this codebase:
 Resolved by the appmanifest scan in `library/mod.rs`:
 
 - Source of truth: `parse_app_manifest_info` builds
-  `install_path = <manifest dir>/common/<installdir>` (`src/library/mod.rs:756`), surfaced as
+  `install_path = <manifest dir>/common/<installdir>` (or `music/`, `resolve_install_dir`;
+  `src/library/mod.rs:780`), surfaced as
   `InstalledAppInfo.install_path` (`src/library/mod.rs:55`) and copied onto
   `LibraryGame.install_path` by `build_game_library`.
 - For a given app id, look it up in `scan_installed_app_info` or read
   `LibraryGame.install_path` directly. The launch pipeline already does this:
-  `PipelineContext.resolved_install_dir` (`src/launch/context.rs:106`) is set from
-  `app.install_path` in `preflight` (`src/launch/stages/preflight.rs:99`, `:118`), and
-  `resolve_components`/`resolve_dll_providers` join the exe onto it
-  (`src/launch/stages/resolve_components.rs:40-56`,
-  `src/launch/stages/resolve_dll_providers.rs:42`). A missing install path is a
-  `LaunchErrorKind::GameData` ("Install path missing").
+  `PipelineContext.resolved_install_dir` (`src/launch/context.rs:112`) is set from
+  `app.install_path` in `preflight` (`src/launch/stages/preflight.rs:101`, `:120`), and
+  `resolve_components`/`resolve_dll_providers` join the exe onto it through
+  `LaunchInfo::command` (`NativeRunner::build_command`,
+  `src/launch/stages/resolve_components.rs:40-96`, over `LaunchContext::install_dir`,
+  `src/launch/runners/runner.rs:48`; `src/launch/stages/resolve_dll_providers.rs:23-35`). A
+  missing install path is a `LaunchErrorKind::GameData` ("Install path missing").
 - Note the install path can live on **any** library root, not just the main Steam dir
   (multiple `steamapps` roots via `libraryfolders.vdf` + drive probing). Always derive it
   from the scanned manifest, never assume `~/.steam/steam/steamapps/common`.
@@ -338,12 +346,16 @@ Prefix resolution is **not** in these modules. It is `paths::steam_wineprefix_fo
   `game_compat_data_dir` (`src/core/paths.rs:90`, `:99`). The library is the one
   holding the game's appmanifest (`game_library_root`: the install path's library first,
   then a search of the configured library, Steam roots and `libraryfolders.vdf` paths,
-  else `steam_library_path`; `game_library_root`, `src/core/paths.rs:125`). If the
+  else `steam_library_path`; `game_library_root`, `src/core/paths.rs:170`). If the
   game's library is not the configured one and an older prefix still sits in the
   configured library's `compatdata`, a warning says to move it there to keep saves. This is the standard Steam/Proton layout and the natural
-  `WINEPREFIX` for umu (umu typically manages `compatdata/<id>/pfx`).
-- **Shared/master prefix**: `resolve_master_wineprefix()` (`src/core/steam_host.rs:433`), backed by
-  `get_master_steam_config().wine_prefix` (`src/core/steam_host.rs:376`).
+  `WINEPREFIX` for umu (umu typically manages `compatdata/<id>/pfx`). Since v0.4.0 a game
+  library that can't hold symlinks (exFAT, FAT; probed once per folder by
+  `fsutil::supports_symlinks`) keeps the prefix in the configured library instead, when that
+  one can (`game_prefix_library` / `prefix_library_root`, `src/core/paths.rs:144`, `:131`), with
+  a one-time warning.
+- **Shared/master prefix**: `resolve_master_wineprefix()` (`src/core/steam_host.rs:737`), backed by
+  `get_master_steam_config().wine_prefix` (`src/core/steam_host.rs:680`).
 
 The prefix path is selected per app from `LauncherConfig` (custom prefix) and
 `UserConfigStore` (steam-runtime policy + prefix mode). The launch pipeline calls
@@ -383,7 +395,7 @@ offline, and only `pull`/`push`/`sync` talk to Steam (`download_collections` /
 | `set_membership` | `:337` | Shared body of `add`/`remove`: moves ids between `added`/`removed` and records them in `pending`. A missing built-in (`favorite`/`hidden`) is created on first use (`resolve_or_create_builtin`) |
 | `has_remote_baseline` / `check_push_allowed` | `:374`, `:384` | A store counts as synced if `synced` is set or `namespace_version > 0`. A push from a never-pulled store is refused unless `force` |
 | `pending_deletions` | `:379` | Number of tombstoned collections, shown as a warning in the push/sync confirmation (`cloud_write_prompt`, `src/app/commands/common.rs`) |
-| `pull` / `push` / `sync` | `:508`, `:522`, `:550` | Return the saved store instead of mutating a caller's copy |
+| `pull` / `push` / `sync` | `:502`, `:516`, `:550` | Return the saved store instead of mutating a caller's copy |
 
 **Pull** (`apply_remote`, `:395`): remote wins for `name`/`filter_spec` and for every app
 id that is not pending. For a pending id the local `added`/`removed` state is kept, so an

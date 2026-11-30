@@ -7,7 +7,7 @@
 > or through Proton/Wine. No CEF, no WebView, no GUI.
 
 This wiki is a per-subsystem architectural reference generated from a full read of the
-~50 kLOC `src/` tree (177 source files, plus 186 unit-test files with another ~12.5 kLOC
+~57 kLOC `src/` tree (187 source files, plus 217 unit-test files with another ~17 kLOC
 in the per-module `tests/` folders) and the integration test suite. It exists to support
 the **umu-launcher integration**,
 so every page carries a *launch-relevant notes* section.
@@ -38,7 +38,7 @@ so every page carries a *launch-relevant notes* section.
 > | `src/steam_client/ident.rs`, `profile.rs`, `wishlist.rs` | User identifiers, CM profiles, wishlists (replace the Community XML lookup) | v0.1.38 |
 > | `src/web/discovery.rs` | `news` and `reviews` from public web endpoints | v0.1.38 |
 >
-> The pages were rechecked against v0.3.1 (`main` at `01f8d31`). File paths and the line
+> The pages were rechecked against v0.4.1 (`main` at `aedb438`). File paths and the line
 > numbers that are still given were updated to that commit. Modules added since v0.2.0:
 >
 > | Module | Role | Since |
@@ -61,6 +61,16 @@ so every page carries a *launch-relevant notes* section.
 > | `src/test_support.rs`, `tests/common/mod.rs` | Shared unit-test and integration-test helpers (env lock, fixtures) | v0.3.0 |
 > | `src/steam_client/language.rs` (`language_choices`, `validate_language`, `default_language`) | Install language selection: `install --language`, languages in `install --dry-run` (`InstallPreview`) | v0.3.1 |
 > | `src/core/atomic.rs` (`keep_metadata`) | Atomic writes now also cover appmanifests, `libraryfolders.vdf`, Workshop manifests and `steam.cfg`, and keep the replaced file's mode and owner | v0.3.1 |
+> | `src/core/steam_host.rs`, `src/steam_client/process.rs`, `src/library/cloud_sync/paths.rs`, `src/launch/stages/resolve_components.rs` | macOS host: Steam detection and start, the in-Wine Steam runtime, native macOS launches (app bundles via `CFBundleExecutable`), game process tracking and Steam Cloud paths on macOS | v0.4.0 |
+> | `src/steam_client/licence_list.rs` | DLC ownership from the Steam licence list (package `appitems`), with the ticket check as fallback; DLC lists and ownership cached in `info_cache/dlc/` (`CachedDlcList`) | v0.4.0 |
+> | `src/steam_client/platform_switch.rs`, `src/app/commands/install/windows_build.rs` | Platform switching: `config game --platform` reuses the installed build's files for the other platform's depots; `config platform-switch-install`; the Windows build of dual-platform games | v0.4.0 |
+> | `src/library/relocate/plan.rs` | Move planning for `move` / `relink`: checks before any byte is copied, duplicate installs, symlink-less libraries; lossless, atomic cross-drive moves | v0.4.0 |
+> | `src/steam_client/manifests.rs`, `src/core/vdf_text.rs` | Appmanifest edits keep Steam's other keys (span-keeping VDF lexer); new appmanifests record the account as owner | v0.4.0 |
+> | `src/steam_client/store_mapping.rs` (`StoreStatus`), `src/core/config.rs` (`CachedArt`) | Store status (removed, delisted) and app type in `list`, from a cached store lookup | v0.4.0 |
+> | `src/core/version.rs` | Release codename: `--version` prints the number and the codename (`DISPLAY`) | v0.4.0 |
+> | `src/app/output/table.rs` | One table renderer for all CLI tables (PowerShell-style) | v0.4.0 |
+> | `src/launch/linux_runtime.rs`, `src/launch/stages/linux_runtime.rs`, `src/steam_client/linux_runtime.rs`, `src/compat/mapping.rs` | Steam Linux Runtime containers: pick the runtime like Steam (user, SteamPlay and the game's own mappings, Proton's `toolmanifest.vdf`), install it before `play`, wrap the command in its `_v2-entry-point` | v0.4.1 |
+> | `src/compat/umu.rs` (`UmuRequest`) | An external `umu-run` and umu variables for one launch (`play --umu-run`, `--umu-var`) | v0.4.1 |
 
 ---
 
@@ -72,15 +82,15 @@ so every page carries a *launch-relevant notes* section.
 | 01 | [CLI & Entrypoint](Architecture-01-CLI-and-Entry) | clap command tree, dispatch, `main()` | `main.rs`, `app/{run,cli/*,commands/*}`, `lib.rs` |
 | 02 | [Config & Models](Architecture-02-Config-and-Models) | `LauncherConfig`, `GameConfig`, `GameRunner`, data models | `core/{config,models,atomic,secret}.rs`, `web/store.rs` |
 | 03 | [Steam Client Core](Architecture-03-Steam-Client-Core) | connection, auth, session, host-Steam process | `steam_client/{mod,connection,client,process}.rs` |
-| 04 | [Content & Install](Architecture-04-Steam-Content-Install) | 4-phase download pipeline, manifests, install/move | `steam_client/{content,depots,download,install,language,manifests,manage}.rs` |
-| 05 | [Steam Library & Launch](Architecture-05-Steam-Library-Launch) | owned library, `play_game`, launch-entry selection | `steam_client/{library,launch,anticheat}.rs` |
+| 04 | [Content & Install](Architecture-04-Steam-Content-Install) | 4-phase download pipeline, manifests, install/move, platform switch, DLC ownership | `steam_client/{content,depots,download,install,language,manifests,manage,platform_switch,licence_list,dlc}.rs` |
+| 05 | [Steam Library & Launch](Architecture-05-Steam-Library-Launch) | owned library, `play_game`, launch-entry selection | `steam_client/{library,launch,anticheat,linux_runtime}.rs` |
 | 06 | [Social](Architecture-06-Steam-Social) | friends, chat, web session | `steam_client/{chat,friends}.rs`, `web/web_session.rs` |
 | 07 | [Workshop & Market](Architecture-07-Steam-Workshop-Market) | Workshop, Community Market (read-only) | `steam_client/{workshop,workshop_manifest,market}.rs` |
 | 08 | [Library & Local Library](Architecture-08-Library-Local) | owned+installed merge, on-disk scan, collections, depot browser, CM list | `library/{mod,local_library,collections,depot_browser}.rs`, `steam_client/depot_files.rs`, `web/cm_list.rs` |
-| 09 | [**Launch Pipeline**](Architecture-09-Launch-Pipeline) | the 14-stage staged launch pipeline | `launch/{pipeline,context}.rs`, `launch/stages/*`, `launch/game_process.rs` |
+| 09 | [**Launch Pipeline**](Architecture-09-Launch-Pipeline) | the 16-stage staged launch pipeline | `launch/{pipeline,context}.rs`, `launch/stages/*`, `launch/game_process.rs` |
 | 10 | [Launch Validators & DLL](Architecture-10-Launch-Validators-DLL) | invariants, override conflicts, DXVK/VKD3D resolution | `launch/validators/*`, `launch/dll_provider_resolver.rs` |
-| 11 | [**Proton & Runners**](Architecture-11-Proton-Runners) | runtime download/discovery, anti-cheat runtimes, the `Runner` trait | `compat/{proton,anticheat}.rs`, `launch/runners/*` |
-| 12 | [Cloud Sync & Relocate](Architecture-12-Cloud-Relocate) | Steam Cloud sync, library-folder moves | `library/cloud_sync/*`, `library/relocate.rs` |
+| 11 | [**Proton & Runners**](Architecture-11-Proton-Runners) | runtime download/discovery, anti-cheat runtimes, Steam Linux Runtime containers, the `Runner` trait | `compat/{proton,anticheat,mapping}.rs`, `launch/linux_runtime.rs`, `launch/runners/*` |
+| 12 | [Cloud Sync & Relocate](Architecture-12-Cloud-Relocate) | Steam Cloud sync, library-folder moves | `library/cloud_sync/*`, `library/relocate.rs`, `library/relocate/plan.rs` |
 | 13 | [Daemon](Architecture-13-Daemon) | shared-session daemon, IPC, background installs | `app/daemon/*` |
 | 14 | [Logging Infra](Architecture-14-Infra-Logging) | tracing, per-launch session logs, Wine log analysis | `logging/*` |
 | 15 | [Utils & Misc](Architecture-15-Utils-and-Misc) | `build_runner_command`, prefix resolution, running/stop, output routing | `core/{runner,paths,steam_host,fsutil,time,atomic,secret}.rs`, `app/output.rs`, `compat/{running,proc_admin,luxtorpeda}.rs`, … |
@@ -110,6 +120,7 @@ src/
 │   ├── paths.rs .......... prefix + library path resolution                  → [15]  ★
 │   ├── steam_host.rs ..... host Steam detection and control                  → [15]
 │   ├── fsutil.rs / time.rs / sysinfo.rs ..... small helpers                  → [15]
+│   ├── version.rs / vdf_text.rs ..... release codename, VDF lexer           → [15]
 │   ├── dll_overrides.rs / dll_symlinks.rs / components.rs                    → [10]
 │   └── acf.rs / error.rs / locale.rs / net.rs / session_crypto.rs
 ├── web/ .................. storefront, OpenID, web session/tokens, CM list   → [02] [06] [08]
@@ -123,21 +134,25 @@ src/
 │   ├── language.rs ...... install language choices, set-language           → [04]
 │   ├── manifests.rs / pics.rs ... PICS + depot + appmanifest.acf           → [04]
 │   ├── manage.rs / dlc.rs ....... uninstall/move/relink/import, DLC        → [04]
+│   ├── platform_switch.rs ....... reuse files when switching platform      → [04]
+│   ├── licence_list.rs .......... DLC ownership from the licence list      → [04]
 │   ├── library.rs ....... owned library (PICS), update detection           → [05]
 │   ├── launch.rs ........ play_game: launch-entry selection + dispatch     → [05]  ★
 │   ├── anticheat.rs ..... EAC/BattlEye runtime auto-download               → [05] [11]
+│   ├── linux_runtime.rs . Steam Linux Runtime install before play          → [05] [11]
 │   ├── chat.rs / friends.rs ..... social                                   → [06]
 │   ├── workshop*.rs / market.rs . workshop + market                        → [07]
 │   ├── depot_files.rs ... depot browser: list and fetch files              → [08]
 │   └── store, tags, profile, wishlist, … modules (store queries)
 ├── library/ .............. library merge, local scan, collections,
 │                           depot browser                                   → [08]
-│   └── cloud_sync/ / relocate.rs ..... Cloud + moves                       → [12]
+│   └── cloud_sync/ / relocate.rs / relocate/plan.rs ... Cloud + moves      → [12]
 ├── launch/ ............... STAGED LAUNCH PIPELINE                          → [09]  ★★
 │   ├── pipeline.rs ......... LaunchPipeline orchestration
 │   ├── context.rs .......... PipelineContext + evidence types
 │   ├── error.rs / summary.rs / diagnostics/ ... errors, summary.json, health
-│   ├── stages/ ............. 14 ordered stages (resolve → build → spawn)
+│   ├── stages/ ............. 16 ordered stages (resolve → build → spawn)
+│   ├── linux_runtime.rs .... Steam Linux Runtime picks + container wrap    → [11]  ★
 │   ├── runners/ ............ Runner trait + WineTkgRunner + LuxtorpedaRunner → [11]  ★★
 │   ├── game_process.rs ..... child or UAC-elevated Windows game process     → [09]
 │   ├── fixups.rs / launch_script.rs / shaders.rs
@@ -146,7 +161,7 @@ src/
 ├── compat/
 │   ├── proton.rs ......... Proton/Wine-GE download manager + discovery      → [11]  ★
 │   ├── anticheat.rs ...... anti-cheat detection + Proton runtime env        → [11]
-│   ├── mapping.rs ........ Steam CompatToolMapping checks                   → [11]
+│   ├── mapping.rs ........ Steam CompatToolMapping checks and edits         → [11]
 │   ├── umu.rs / plugin.rs  umu-launcher plugin (downloaded umu-run)         → [17]  ★★
 │   ├── luxtorpeda.rs ..... native-engine plugin manager                     → [15]
 │   └── running.rs / proc_admin.rs ..... running-game tracking & stop        → [15]
@@ -167,20 +182,21 @@ substitutes for direct Proton invocation.
 
 ```
 aurelia play <appid> [--proton X|--steam|--native-engine|--windows]
-  │  app/commands/launch.rs::cmd_play  (launch.rs:249)
+  │  app/commands/launch.rs::cmd_play  (launch.rs:479)
   │    • resolve runner: --proton → per-game forced_proton_version → global proton_version
   │    • pre-launch update check
   ▼
-SteamClient::play_game            (steam_client/launch.rs:314)
+SteamClient::play_game            (steam_client/launch.rs:388)
   │    • get_product_info → select_launch_entry → pick installed launch entry
-  │    • decide native_windows vs Proton   (launch.rs:381)
-  │    • anti-cheat runtimes (ensure_anticheat_runtimes, launch.rs:428)
-  │    • Cloud sync_down  (launch.rs:464)         ◀── pre-launch bracket
+  │    • decide native_windows vs Proton   (launch.rs:458)
+  │    • anti-cheat runtimes (ensure_anticheat_runtimes, launch.rs:511)
+  │    • Steam Linux Runtime install (ensure_linux_runtime, launch.rs:533)
+  │    • Cloud sync_down  (launch.rs:574)         ◀── pre-launch bracket
   │
   ├─ native_windows ─▶ spawn_windows_native  (no pipeline, no Proton;
   │                     retried elevated via UAC/runas on ERROR_ELEVATION_REQUIRED)
   │
-  └─ else ─▶ spawn_game_process   (steam_client/process.rs:546)
+  └─ else ─▶ spawn_game_process   (steam_client/process.rs:666)
                 │  builds PipelineContext, runs LaunchPipeline::with_default_stages()
                 ▼
         ┌──────────────── STAGED LAUNCH PIPELINE (launch/pipeline.rs) ─────────────┐
@@ -189,22 +205,25 @@ SteamClient::play_game            (steam_client/launch.rs:314)
         │ 3 ResolveGameFixups   data-driven per-game fixups, anti-cheat env        │
         │ 4 ResolveComponents   pick Runner: Native / WineTkg / Luxtorpeda,        │
         │                        umu plugin (ctx.use_umu)                   ★ umu  │
-        │ 5 ResolveDllProviders DXVK/VKD3D/NVAPI choices                           │
-        │ 6 PreparePrefix       compatdata/pfx in the game's library, DLL symlinks │
-        │ 7 BuildEnvironment    (delegates to runner.build_env)                    │
-        │ 8 BuildCommand        runner.build_command → runner::build_runner_command│
+        │ 5 ResolveLinuxRuntime native game: pick its Steam Linux Runtime          │
+        │ 6 ResolveDllProviders DXVK/VKD3D/NVAPI choices                           │
+        │ 7 PreparePrefix       compatdata/pfx in the game's library, DLL symlinks │
+        │ 8 BuildEnvironment    (delegates to runner.build_env)                    │
+        │ 9 BuildCommand        runner.build_command → runner::build_runner_command│
         │                        → "proton run <exe>" | "wine <exe>",              │
         │                        or "umu-run <exe>" when use_umu            ★★ umu │
-        │ 9 PrecacheShaders     optional shader pre-cache                          │
-        │ 10 Preflight          last invariant checks                              │
-        │ 11 UserLaunchOptions  user env, %command% wrappers, extra game args      │
-        │ 12 ApplyLaunchScript  per-game launch script wrapper                     │
-        │ 13 SpawnProcess       spawn child, register in running.rs                │
-        │ 14 Finalize           summary.json, log scan                             │
+        │ 10 PrecacheShaders    optional shader pre-cache                          │
+        │ 11 Preflight          last invariant checks                              │
+        │ 12 ApplyLinuxRuntime  wrap native or Proton command in the SLR           │
+        │                        container (_v2-entry-point); skipped for umu      │
+        │ 13 UserLaunchOptions  user env, %command% wrappers, extra game args      │
+        │ 14 ApplyLaunchScript  per-game launch script wrapper                     │
+        │ 15 SpawnProcess       spawn child, register in running.rs                │
+        │ 16 Finalize           summary.json, log scan                             │
         └──────────────────────────────────────────────────────────────────────────┘
                 │  child.wait()  (blocking pool — runs inside the daemon process)
                 ▼
-        Cloud sync_up  (launch.rs:591)             ◀── post-launch bracket
+        Cloud sync_up  (launch.rs:705)             ◀── post-launch bracket
 ```
 
 **Key facts that shape the integration** (each detailed on its page):
@@ -214,27 +233,31 @@ SteamClient::play_game            (steam_client/launch.rs:314)
   `proton run <exe>` or bare `wine <exe>` and nothing else. With umu active,
   `WineTkgRunner::build_command` skips it and spawns the plugin's `umu-run` directly,
   with `GAMEID` and `PROTONPATH` in the env. See [11], [15], [17].
-- **One trait, swappable runners.** `Runner` ([launch/runners/runner.rs:105](https://github.com/Drackrath/Aurelia/blob/main/src/launch/runners/runner.rs#L105))
+- **One trait, swappable runners.** `Runner` ([launch/runners/runner.rs:94](https://github.com/Drackrath/Aurelia/blob/main/src/launch/runners/runner.rs#L94))
   has `name / prepare_prefix / build_env / build_command / launch`. `NativeRunner`,
   `WineTkgRunner` (Proton) and `LuxtorpedaRunner` (native engine) implement it. umu did
   not become a fourth impl: it is a mode of `WineTkgRunner` (`ctx.use_umu` / `ctx.umu_run`).
   See [11], [17].
 - **Runner selection is one branch.** `ResolveComponentsStage`
-  ([launch/stages/resolve_components.rs:241](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/resolve_components.rs#L241))
+  ([launch/stages/resolve_components.rs:381](https://github.com/Drackrath/Aurelia/blob/main/src/launch/stages/resolve_components.rs#L381))
   maps a `LaunchTarget` to a runner and turns umu on for a one-off `play --umu`, or for a
   game pinned to `GameRunner::Umu` while `umu_enabled` is set (`wants_umu`). See [09].
 - **Prefix is resolved centrally.** `core::paths::wineprefix_for_game`
   ([paths.rs:59](https://github.com/Drackrath/Aurelia/blob/main/src/core/paths.rs#L59)), also reached via `steam_wineprefix_for_game`,
   yields the shared master prefix or, in per-game mode, `proton_compat_prefix`:
   `<library>/steamapps/compatdata/<appid>/pfx`, where `<library>` is the library that holds
-  the game (`game_library_root`), not the configured default library. A per-game custom
+  the game (`game_library_root`), not the configured default library (since v0.4.0 the
+  configured one after all when the game's library can't hold symlinks,
+  `game_prefix_library`). A per-game custom
   prefix (`config game --prefix DIR`, `LauncherConfig::prefix_dir`) wins over both and gives
   `DIR/pfx`. umu consumes this (`WINEPREFIX` = `pfx`, `STEAM_COMPAT_DATA_PATH` = its parent). See [15].
 - **Process tracking keys on env, not only PIDs.** `stop_game`
-  ([steam_client/process.rs:172](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs#L172)) sweeps
+  ([steam_client/process.rs:194](https://github.com/Drackrath/Aurelia/blob/main/src/steam_client/process.rs#L194)) sweeps
   `/proc/*/environ` for `STEAM_COMPAT_APP_ID=<appid>` (`kill_processes_for_app`), so the umu
   invocation **must** export `STEAM_COMPAT_APP_ID` or `aurelia stop` can't find re-parented
-  children. The recorded PID tree is only killed while the record still owns that PID. See [15].
+  children. The recorded PID tree is only killed while the record still owns that PID. On
+  macOS, which has no `/proc`, the same checks read the process list from the `sysinfo` crate
+  (`compat::proc_admin::macos_process_list`, since v0.4.0). See [15].
 - **DLL ownership overlaps.** Aurelia *owns* DXVK/VKD3D deployment and
   `WINEDLLOVERRIDES` ([dll_provider_resolver.rs](https://github.com/Drackrath/Aurelia/blob/main/src/launch/dll_provider_resolver.rs)),
   and keeps doing so when umu is active: DLL resolution, symlinks and overrides all still
@@ -253,15 +276,20 @@ SteamClient::play_game            (steam_client/launch.rs:314)
 ## What umu brings (and why this integration is wanted)
 
 `umu-launcher` (the Unified Launcher, formerly ULWGL) is the same tool Lutris, Heroic,
-and Bottles use to run Proton games **outside Steam**. It contributes two things Aurelia's own
-Proton path does *not* do (Aurelia now ships umu as an opt-in plugin, see [17]):
+and Bottles use to run Proton games **outside Steam**. It contributes two things (Aurelia
+ships umu as an opt-in plugin, see [17]); since v0.4.1 Aurelia's own Proton path covers the
+first one as well:
 
 1. **The Steam Linux Runtime container** (pressure-vessel / `SteamLinuxRuntime_sniper`):
-   Aurelia currently launches Proton/Wine directly *without* the SLR container, so games
-   relying on the container's bundled libraries can mis-behave. umu sets the container up
-   automatically.
+   umu sets the container up itself. Since v0.4.1 Aurelia's own path does too: with
+   `linux_runtime` on (the default), `ApplyLinuxRuntimeStage` wraps a Proton launch in the
+   runtime its `toolmanifest.vdf` requires and a native game in the runtime Steam maps it to,
+   installing a missing runtime before `play` (see [11](Architecture-11-Proton-Runners)).
+   umu, luxtorpeda and in-Wine Steam launches are left unwrapped, so on the umu path the
+   container is still umu's.
 2. **protonfixes**: a community database of per-game launch fixes, keyed by `GAMEID` +
-   `STORE`, applied automatically. Aurelia sets `GAMEID` to the plain app id and no `STORE`.
+   `STORE`, applied automatically. Since v0.4.1 Aurelia sets `GAMEID=umu-<appid>` (umu
+   derives `SteamAppId` from it) and no `STORE`; `play --umu-env` can override both.
 
 The trade-off (DLL/runtime ownership, an extra runtime dependency, container overhead) is
 covered in [17. The umu-launcher Runner](Architecture-17-umu-Runner).

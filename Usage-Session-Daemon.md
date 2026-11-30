@@ -18,7 +18,7 @@ aurelia daemon stop [PID] [--json]
 | --- | --- |
 | `-s, --socket <PATH>` | Override the socket/pipe path (also settable via `AURELIA_DAEMON_SOCKET`). |
 
-`aurelia daemon list` shows running daemons with their PID and command line. `aurelia daemon
+`aurelia daemon list` shows running daemons as a `Pid / Command` table. `aurelia daemon
 stop` terminates the daemon(s), or just one when given a `PID` from the list. These run
 locally and never forward to (or auto-spawn) the daemon they manage. See also
 [`kill`](#kill), which terminates **every** aurelia process. JSON shapes:

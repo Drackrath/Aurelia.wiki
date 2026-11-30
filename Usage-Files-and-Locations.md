@@ -6,6 +6,7 @@ Aurelia stores its data under the user config directory (override it with
 `AURELIA_CONFIG_DIR`):
 
 - **Linux:** `~/.config/Aurelia`
+- **macOS:** `~/.config/Aurelia`
 - **Windows:** `%USERPROFILE%\.config\Aurelia`
 
 | Path | Contents |
@@ -17,6 +18,8 @@ Aurelia stores its data under the user config directory (override it with
 | `install_backlog.json` | The [install backlog](Usage-Installation-and-Maintenance#install-backlog): installs that are paused, stopped or interrupted, with the options they were started with and how far they got. Written atomically. |
 | `images/` | Cached cover/header artwork (`<APP_ID>_library.jpg`). |
 | `info_cache/` | Cached `info` metadata (`<APP_ID>.<LANGUAGE>.<COUNTRY>.json`), TTL via `AURELIA_INFO_CACHE_TTL` (default 6h). |
+| `info_cache/dlc/` | The [`dlc` cache](Usage-Library#dlc-cache) (`<APP_ID>.<LANGUAGE>.<COUNTRY>.json`): DLC list and store records (default 24h) and the account's DLC ownership (default 1h), set with [`config dlc-cache`](Usage-Configuration#config-dlc-cache). |
+| `info_cache/art_cache.json` | Store artwork URLs, app types and store status for [`list`](Usage-Library#list), kept 14 days. |
 | `tag_names.<LANGUAGE>.json` | Cached store tag names for a language, used to label `info` tags. |
 | `logs/` | Per-launch session folders (`events.jsonl`, `summary.json`, `command.txt`, the effective env, and a native game's `stdout.log`/`stderr.log`), plus `wine_<appid>.log` with Proton/Wine's stderr. |
 

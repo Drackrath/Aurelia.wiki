@@ -111,7 +111,7 @@ aurelia collections sync --yes      # reconcile both sides
 aurelia collections push --yes --json
 ```
 
-The `list` command also integrates collections: it shows a **COLLECTIONS** column (the
+The `list` command also integrates collections: it shows a **Collections** column (the
 comma-joined names of the static collections each game belongs to), and `aurelia list
 --collection "<name>"` filters the library to a single collection's members. See
 [`list`](Usage-Library#list).

@@ -51,6 +51,10 @@ aurelia config game <appid> --proton <runner>   # per-game override
 An existing Steam install is detected automatically, including its Proton builds and library
 folders (`aurelia config protons`, `aurelia libraries`).
 
+Like Steam, native games and Proton run inside Valve's Steam Linux Runtime containers, which
+are installed before the first launch that needs them. `aurelia config linux-runtime off`
+(or per game `config game <appid> --linux-runtime none`) runs on the host instead.
+
 **4. Games that need Steam running** (Steamworks, DRM, Family Sharing)
 
 ```bash
@@ -103,17 +107,36 @@ close and reopen it.
 
 ## macOS
 
-Releases don't ship macOS binaries since v0.2.0. Build from source with the
-[Rust toolchain](https://rustup.rs/) (no other dependencies):
+Native macOS builds of games install and launch directly (app bundles included). Windows
+builds go through the in-Wine Steam runtime on a native Wine build (GPTK, CrossOver or Wine
+Staging). Proton, umu and Luxtorpeda are Linux-only.
+
+**1. Install**: download `aurelia_macos_arm64` (Apple Silicon) or `aurelia_macos_x86_64`
+(Intel) from the [latest release](https://github.com/Drackrath/Aurelia/releases/latest):
 
 ```bash
-git clone https://github.com/Drackrath/Aurelia.git && cd Aurelia
-cargo build --release                         # binary: target/release/aurelia
+chmod +x aurelia_macos_arm64 && sudo mv aurelia_macos_arm64 /usr/local/bin/aurelia
 ```
 
-Then `login`, `list`, `install <appid>` and `play <appid>` as above. Library, installs,
-Cloud, Workshop and social features work as on the other platforms; launching is less tested
-than on Linux and Windows.
+Or build it yourself with `cargo build --release` (only the Rust toolchain is needed).
+
+**2. Sign in, install, play**
+
+```bash
+aurelia login
+aurelia install <appid>
+aurelia play <appid>                          # native macOS build
+aurelia play <appid> --steam                  # games that need the Steam client running
+```
+
+**3. Windows games** (optional)
+
+```bash
+aurelia config steam-runtime-runner <wine>    # path or name of your Wine build
+aurelia steam-runtime install                 # sign in inside the window that opens
+```
+
+See [Windows Steam Runtime](Windows-Steam-Runtime).
 
 ---
 
@@ -126,14 +149,14 @@ aurelia login | login --qr | logout | account
 # Library & store
 aurelia list [--installed] [--search <text>] [--check-updates]
 aurelia info <appid> [--extended]       aurelia search "<title>"
-aurelia dlc <appid>                     aurelia achievements <appid>
+aurelia dlc <appid> [--all]             aurelia achievements <appid>
 aurelia deals | events | players <appid> | reviews <appid> | news <appid>
 
 # Install & maintain
 aurelia install <appid> [--library <path>] [--language <lang>]
 aurelia install list | pause <appid> | resume <appid> | stop <appid>
 aurelia update <appid> | verify <appid> | uninstall <appid>
-aurelia move <appid> <path>             aurelia duplicates
+aurelia move <appid> <path> [--unify]   aurelia duplicates
 
 # Versions, branches, DLC
 aurelia branches <appid>                aurelia set-branch <appid> <branch>

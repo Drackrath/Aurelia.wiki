@@ -6,9 +6,10 @@ from and mutates a single shared **`PipelineContext`** object. This subsystem is
 runner selection (native / Wine-TKG / luxtorpeda, optionally wrapped through umu-launcher),
 prefix setup, environment assembly, and the final command line are produced.
 
-It covers the Linux compat path only. A Windows host (or `--windows`) runs the game's
+It covers the Linux compat path, native Linux games and (since v0.4.0) native macOS builds
+and Windows builds through the in-Wine Steam runtime on macOS. A Windows host (or `--windows`) runs the game's
 `.exe` directly through `SteamClient::spawn_windows_native`
-(`src/steam_client/process.rs:467-509`) and never enters the pipeline (see
+(`src/steam_client/process.rs:581-629`) and never enters the pipeline (see
 [§6.1](#61-the-windows-native-path-and-elevated-retry)).
 
 > **umu reader's summary:** the command line and environment are *not* assembled in the
@@ -64,44 +65,48 @@ value beyond success/failure.
 `Vec<Box<dyn PipelineStage>>` plus a `Vec<Box<dyn LaunchValidator>>`. Stages are appended
 with `add_stage` and run **in insertion order**.
 
-`LaunchPipeline::with_default_stages()` (`src/launch/pipeline.rs:43-92`) wires the
-canonical 14-stage pipeline (module list: `src/launch/stages/mod.rs`). The order is
-load-bearing:
+`LaunchPipeline::with_default_stages()` (`src/launch/pipeline.rs:43-98`) wires the
+canonical 16-stage pipeline (module list: `src/launch/stages/mod.rs`; v0.4.1 added the two
+Steam Linux Runtime stages). The order is load-bearing:
 
 ```
-ResolveGame ─▶ ResolveProfile ─▶ ResolveGameFixups ─▶ ResolveComponents ─▶ ResolveDllProviders
+ResolveGame ─▶ ResolveProfile ─▶ ResolveGameFixups ─▶ ResolveComponents ─▶ ResolveLinuxRuntime
      │              │                   │                     │                     │
- (app present,  (launch_info?)  (fixup registry +     (pick Runner impl,    (DXVK/VKD3D/nvapi
-  installed?)                    anti-cheat env)       resolve umu-run)      providers, arch,
-                                                                             strict policy)
+ (app present,  (launch_info?)  (fixup registry +     (pick Runner impl,    (native game:
+  installed?)                    anti-cheat env)       resolve umu-run)      pick its Steam
+                                                                             Linux Runtime)
                                                                                     │
                                                                                     ▼
-PreparePrefix ─▶ BuildEnvironment ─▶ BuildCommand ─▶ PrecacheShaders ─▶ Preflight
-    │                  │                  │                 │                 │
- (WINEPREFIX/    (no-op; env is    (runner.build_    (shader cache env,  (validate
-  compatdata,     built inside      command →         fossilize replay)   binary, exe,
-  bg Steam,       BuildCommand)     ctx.command_                          cwd, prefix)
-  symlinks)                         spec)
+ResolveDllProviders ─▶ PreparePrefix ─▶ BuildEnvironment ─▶ BuildCommand ─▶ PrecacheShaders
+        │                   │                  │                 │                 │
+ (DXVK/VKD3D/nvapi   (WINEPREFIX/      (no-op; env is    (runner.build_    (shader cache env,
+  providers, arch,    compatdata,       built inside      command →         fossilize replay)
+  strict policy)      bg Steam,         BuildCommand)     ctx.command_
+                      symlinks)                           spec)
                                                                                     │
                                                                                     ▼
-          UserLaunchOptions ─▶ ApplyLaunchScript ─▶ SpawnProcess ─▶ Finalize
-                  │                     │                  │             │
-          (user env, wrappers,  (wrap spec in a     (runner.launch   (no-op)
-           extra game args)      per-game script)    → ctx.child)
+Preflight ─▶ ApplyLinuxRuntime ─▶ UserLaunchOptions ─▶ ApplyLaunchScript ─▶ SpawnProcess ─▶ Finalize
+    │               │                     │                    │                  │             │
+ (validate     (wrap spec in the   (user env, wrappers, (wrap spec in a   (runner.launch   (no-op)
+  binary, exe,  runtime's _v2-      extra game args)     per-game script)  → ctx.child)
+  cwd, prefix)  entry-point)
 ```
 
-Two default validators are registered (`src/launch/pipeline.rs:84-89`):
+The section numbers below keep the older 14-stage numbering; the two runtime stages are
+§3.4a and §3.10a.
+
+Two default validators are registered (`src/launch/pipeline.rs:90-95`):
 `OverrideConflictValidator` and `LaunchInvariantValidator`.
 
-### 1.3 Execution flow (`LaunchPipeline::run`, `src/launch/pipeline.rs:94-306`)
+### 1.3 Execution flow (`LaunchPipeline::run`, `src/launch/pipeline.rs:100-312`)
 
 1. `populate_expected_graphics_stack(ctx)` records the *requested* backend/d3d12/nvapi/GPU
    from `user_config` (`src/launch/diagnostics/graphics.rs:84-97`).
-2. Validators run once **before** any stage (`:126-129`).
+2. Validators run once **before** any stage (`:132-135`).
 3. Each stage runs in order. Per stage: a `stage_start` log, timed `execute`, then either
    a `stage_success` log or, on `Err`, a `stage_failure` + `launch_end` log, a summary
    write, and **immediate short-circuit** returning `PipelineError { stage_name, inner }`
-   (`:131-187`). The first failing stage aborts the whole pipeline.
+   (`:137-193`). The first failing stage aborts the whole pipeline.
 4. After all stages succeed, post-spawn work runs (these are **not** stages):
    - `verify_launch_health`: sleeps 2 s, polls `ctx.child.try_wait()`, sets
      `ctx.verification.status` to `verified` / `failed_after_spawn` / `uncertain`
@@ -109,7 +114,7 @@ Two default validators are registered (`src/launch/pipeline.rs:84-89`):
    - `record_dll_provider_diagnostics`, `populate_effective_graphics_stack`,
      `scan_logs_for_graphics_evidence` (scans the Wine log for DXVK/VKD3D evidence),
      a second validator pass, policy-satisfaction grading, `classify_early_exit`,
-     `check_prefix_health`, and `write_summary_if_possible` (`:197-295`).
+     `check_prefix_health`, and `write_summary_if_possible` (`:203-295`).
 
 ### 1.4 Error handling
 
@@ -124,7 +129,7 @@ Two default validators are registered (`src/launch/pipeline.rs:84-89`):
 
 ## 2. The context / state struct (`PipelineContext`)
 
-`PipelineContext` (`src/launch/context.rs:75-124`) is the single object threaded through
+`PipelineContext` (`src/launch/context.rs:75-130`) is the single object threaded through
 every stage. **Any new launch input must be added here** and populated by the caller (see §6).
 
 | Field | Type | Set by | Purpose |
@@ -137,9 +142,12 @@ every stage. **Any new launch input must be added here** and populated by the ca
 | `proton_path` | `Option<String>` | caller | Proton/Wine runtime name or path (`None` for a native Linux target) |
 | `force_native_engine` | `bool` | caller | `play --native-engine` one-off → force luxtorpeda |
 | `force_umu` | `bool` | caller | `play --umu` one-off → wrap through umu-launcher |
+| `umu_request` | `UmuRequest` | caller | `play --umu-run` / `--umu-env` (v0.4.1): an external `umu-run` and umu variables; set means umu |
 | `launch_script_override` | `Option<PathBuf>` | caller | `play --script <PATH>` |
 | `disable_launch_script` | `bool` | caller | `play --no-script` |
 | `use_umu` / `umu_run` | `bool` / `Option<PathBuf>` | **ResolveComponents** | umu wrapping active, and the resolved absolute `umu-run` path |
+| `linux_runtime` | `Option<Located>` | **ResolveLinuxRuntime** | Native game's Steam Linux Runtime container, found on disk (v0.4.1) |
+| `on_runtime_event` | `Option<RuntimeEventFn>` | caller | Steam Linux Runtime progress for the caller (v0.4.1) |
 | `steam_enabled` | `bool` | caller | Real Steam integration vs. fake-steam trap |
 | `skip_shaders` / `on_shader_event` | `bool` / `Option<ShaderProgressFn>` | caller | `play --skip-shaders`, and the progress callback for the shader replay |
 | `resolved_install_dir` | `Option<PathBuf>` | Preflight | Diagnostics, launch-script `AURELIA_GAME_DIR`, shader cache dir |
@@ -151,7 +159,7 @@ every stage. **Any new launch input must be added here** and populated by the ca
 | `child` | `Option<std::process::Child>` | SpawnProcess | Spawned process handle |
 | `session` | `Option<LaunchSession>` | caller | Log/artifact directory |
 | `logger` | `Option<EventLogger>` | caller | Structured event logging |
-| `warnings` | `Vec<CompatibilityWarning>` | validators (`add_warning`, `context.rs:239`) | Non-fatal warnings |
+| `warnings` | `Vec<CompatibilityWarning>` | validators (`add_warning`, `context.rs:250`) | Non-fatal warnings |
 | `graphics_stack` | `GraphicsStackInfo` | pipeline + stages | Requested/effective backend, DLL providers, runtime evidence |
 | `dll_resolutions` | `Vec<DllResolution>` | ResolveDllProviders | Per-DLL chosen provider + path |
 | `game_fixups` | `GameFixups` | **ResolveGameFixups** | Registry env / DLL-override fragments plus anti-cheat runtime env |
@@ -159,7 +167,7 @@ every stage. **Any new launch input must be added here** and populated by the ca
 
 ### 2.1 `CommandSpec`: the produced artifact
 
-`CommandSpec` (`src/launch/runners/runner.rs:96-102`):
+`CommandSpec` (`src/launch/runners/runner.rs:85-91`):
 
 ```rust
 pub struct CommandSpec {
@@ -173,16 +181,18 @@ pub struct CommandSpec {
 ### 2.2 `LaunchContext`: the runner-facing snapshot
 
 When a stage needs to call into a runner, it builds a **`LaunchContext`**
-(`src/launch/runners/runner.rs:7-29`), a *clone-based snapshot* of the relevant
+(`src/launch/runners/runner.rs:7-33`), a *clone-based snapshot* of the relevant
 `PipelineContext` fields (`app`, `launch_info`, `launcher_config`, `user_config`,
-`proton_path`, `steam_enabled`, `use_umu`, `umu_run`, `target_architecture`,
-`dll_resolutions`, `game_fixups`), plus a raw `verification_ptr: *mut LaunchVerification`
+`proton_path`, `steam_enabled`, `use_umu`, `umu_run`, `umu_env`, `linux_runtime`,
+`target_architecture`, `dll_resolutions`, `game_fixups`), plus a raw `verification_ptr: *mut LaunchVerification`
 that lets the runner write diagnostics back into the context (an explicit `unsafe` HACK
 noted in the code, accessed through `LaunchContext::with_verification`). It is built by
-`PipelineContext::to_runner_context` (`context.rs:176-203`), called from `PreparePrefix`
-and `BuildCommand`. `LaunchContext::game_paths` (`runner.rs:44-71`) resolves the install
-dir, executable and working dir (VDF `workingdir` → exe parent → install dir) for the
-runners.
+`PipelineContext::to_runner_context` (`context.rs:182-211`), called from `PreparePrefix`
+and `BuildCommand`. Since v0.4.0 the runners take the executable, arguments and working dir
+from `LaunchInfo::command` (`src/steam_client/types.rs:58`) under `LaunchContext::install_dir`
+(`runner.rs:48`), Steam's rule: every path is install-relative, and the game starts in the
+VDF `workingdir`, else in the install dir (the former `game_paths` fell back to the exe's
+folder).
 
 ---
 
@@ -219,51 +229,75 @@ runners.
 
 ### 3.4 ResolveComponents: **runner selection** (`stages/resolve_components.rs`)
 This is where the runner abstraction is chosen and stored in `ctx.runner`
-(`resolve_components.rs:245-300`). Selection logic (only runs if `ctx.runner.is_none()`):
+(`resolve_components.rs:385-445`). Selection logic (only runs if `ctx.runner.is_none()`):
 
-1. **Luxtorpeda** (Linux only): if `wants_luxtorpeda(ctx)` (`:208-221`), i.e.
+1. **Luxtorpeda** (Linux only): if `wants_luxtorpeda(ctx)` (`:348-361`), i.e.
    `force_native_engine` is set, **or** the game is pinned to `GameRunner::Luxtorpeda`
    while `luxtorpeda_enabled`, set `ctx.runner = LuxtorpedaRunner` and return.
 2. **umu wrapping** (Linux only): a one-off `--umu` on a non-Linux host fails with
-   `Validation`. If `wants_umu(ctx)` (`:225-238`: `force_umu`, or pinned to
-   `GameRunner::Umu` while `umu_enabled`), the stage resolves `umu-run` through
-   `crate::compat::umu::ensure_installed(umu_path)` (downloading the managed plugin on
-   first use; a failure is a `Runner` error) and sets `ctx.use_umu = true` /
+   `Validation`. If `wants_umu(ctx)` (`:365-378`: `force_umu` or a set `umu_request`, or
+   pinned to `GameRunner::Umu` while `umu_enabled`), the stage resolves `umu-run` through
+   `crate::compat::umu::ensure_installed` with `play --umu-run`, else `umu_path` (an
+   external path never downloads; without one: the managed plugin, then a `umu-run` on
+   `PATH`, then a download; a failure is a `Runner` error) and sets `ctx.use_umu = true` /
    `ctx.umu_run`. It does **not** pick a different runner.
-3. Branch on `ctx.launch_info.target` (`:294-297`):
-   - `LaunchTarget::NativeLinux` → `NativeRunner` (defined inline, `:14-138`).
+3. Branch on `ctx.launch_info.target` (`:437-443`):
+   - `LaunchTarget::NativeLinux` and (since v0.4.0) `NativeMacos` → `NativeRunner`
+     (defined inline, `:14-142`).
    - `LaunchTarget::WindowsProton` → **`WineTkgRunner`** (the Proton/Wine path, also
      used under umu).
 
-`NativeRunner` runs the exe directly with `SteamAppId` + user env. For a 32-bit ELF (or a
-`#!` script next to a 32-bit ELF in the install root) it prepends the Steam scout runtime
-libraries (`ubuntu12_32/steam-runtime` under any `steam_root_candidates()` root) to
+`NativeRunner` runs the exe directly with `SteamAppId` + user env. A macOS entry that
+names an `.app` bundle runs the bundle's `CFBundleExecutable` from `Contents/Info.plist`
+(or the binary named after the bundle), started in `/` as LaunchServices does
+(`bundle_program`, `:145`, v0.4.0). Under umu (v0.4.1) a native Linux game runs through
+`umu-run` in umu's own container (`umu_native_command`, `:274`): `GAMEID=umu-<appid>`,
+`PROTONPATH` `umu-scout` for a 32-bit game and `umu-sniper` otherwise,
+`STEAM_COMPAT_INSTALL_PATH` the install dir, then the user's `--umu-env` variables. Without
+umu and without a Steam Linux Runtime container (`ctx.linux_runtime`), a 32-bit ELF (or a
+`#!` script next to a 32-bit ELF in the install root) gets the Steam scout runtime
+libraries (`ubuntu12_32/steam-runtime` under any `steam_root_candidates()` root) prepended to
 `LD_LIBRARY_PATH`. Its `launch` sends stdout/stderr to the session's log files (set as
 `AURELIA_STDOUT_LOG` / `AURELIA_STDERR_LOG` by SpawnProcess) and retries a shebang-less
 script through `/bin/sh` on `ENOEXEC`.
+
+### 3.4a ResolveLinuxRuntime (`stages/linux_runtime.rs`, v0.4.1)
+- **Reads:** `ctx.launch_info.target`, `ctx.launcher_config` (`linux_runtime`, the game's
+  `linux_runtime` choice), `ctx.use_umu`, `ctx.runner`.
+- **Does:** Only for a `NativeLinux` target on Linux, and skipped (`skipped`) for umu and
+  luxtorpeda launches. `linux_runtime::native_pick` (`src/launch/linux_runtime.rs:285`)
+  takes the game's fixed choice, else (with `linux_runtime` on) Steam's own pick
+  (`steam_native_pick`, `:189`: the user's `CompatToolMapping` in `config/config.vdf`, then
+  the SteamPlay manifest app 891390's `app_mappings`, then the game's own appinfo
+  `config/app_mappings`, else scout), else the host. For a container pick, `locate_all`
+  (`:338`) finds the runtime and what it chains to in every library. A missing runtime the
+  user chose explicitly fails with `Runner` (naming `aurelia install <runtime app>`);
+  otherwise it only warns and the game runs on the host.
+- **Outputs:** `ctx.linux_runtime` (`Located`: runtime, `_v2-entry-point`, scout's chained
+  entry point, tool dirs). See [11](Architecture-11-Proton-Runners).
 
 ### 3.5 ResolveDllProviders (`stages/resolve_dll_providers.rs`)
 - **Reads:** `ctx.app.install_path`, `ctx.launch_info.executable`, `ctx.user_config`
   (nvapi flag, d3d12 policy, custom DXVK/VKD3D paths), `ctx.proton_path`,
   `ctx.launcher_config.steam_library_path`.
 - **Does:**
-  - Derives exe path + dir (`exe_paths_from`, `:15-29`).
+  - Derives exe path + dir from `LaunchInfo::command` (`:28-35`).
   - Resolves the runner path via `crate::core::runner::resolve_runner` and detects bundled
     components via `crate::core::components::detect_runner_components` against the game's
     WINEPREFIX (`wineprefix_for_game`, given the game's `install_path` so a per-game
     prefix is looked up in the game's own library, or `<prefix_dir>/pfx` when the game
-    has a custom prefix, §3.6.1) (`:64-87`).
+    has a custom prefix, §3.6.1) (`:46-69`).
   - **Detects target architecture** from the PE header
     (`crate::core::sysinfo::detect_exe_architecture`) and stores `ctx.target_architecture` +
-    `ctx.resolved_executable_path` (`:105-124`).
+    `ctx.resolved_executable_path` (`:87-106`).
   - Runs `DllProviderResolver::resolve(...)` → `ctx.dll_resolutions`, one entry per DLL
     (`d3d11`, `dxgi`, `d3d12`, `nvapi`, …) with a chosen `DllProvider`
-    (`Runner` / `GameLocal` / `System` / `Custom` / `Internal` / `None`) (`:126-149`).
-  - Disables nvapi resolutions if nvapi is off (`:138-147`).
+    (`Runner` / `GameLocal` / `System` / `Custom` / `Internal` / `None`) (`:220-258`).
+  - Disables nvapi resolutions if nvapi is off (`:120-129`).
   - **Strict DXVK enforcement:** if `graphics_backend_policy == DXVK` and required
-    capabilities are missing, fails with `Environment` (`:151-207`).
+    capabilities are missing, fails with `Environment` (`:133-189`).
 - **Outputs:** `ctx.dll_resolutions`, `ctx.target_architecture`,
-  `ctx.resolved_executable_path`. Writes `component_scan.json` (`:209-214`).
+  `ctx.resolved_executable_path`. Writes `component_scan.json` (`:191-196`).
 
 ### 3.6 PreparePrefix: **WINEPREFIX / compatdata setup** (`stages/prepare_prefix.rs`)
 - **Reads:** `ctx.runner`, `ctx.app`, `ctx.launch_info`, `ctx.launcher_config`,
@@ -284,16 +318,19 @@ script through `/bin/sh` on `ENOEXEC`.
     derived from the install path when its `appmanifest_<appid>.acf` is there, else the
     configured library and every `libraryfolders.vdf` entry are searched for the
     manifest), not always in the configured `steam_library_path`
-    (c60ca8e, df379a2). `game_compat_data_dir` logs a warning when an older prefix still
-    sits in the configured library. A per-game custom prefix replaces this directory
+    (c60ca8e, df379a2). Since v0.4.0 `SteamLayout::derive` uses `game_prefix_library`: a
+    game library that can't hold symlinks (exFAT, FAT) keeps the prefix in the configured
+    library when that one can. `game_compat_data_dir` logs a warning when an older prefix
+    still sits in the configured library. A per-game custom prefix replaces this directory
     (§3.6.1).
   - If the in-Wine Windows Steam runtime is used (`SteamMode::InWineRuntime`),
     resolves/deploys the master Steam install (Shared vs PerGame prefix mode), **spawns a
     background Windows Steam** under a bare wine and waits for readiness signals
     (`prepare_steam_runtime`, `start_background_steam`, `wait_for_steam_ready`,
     `prefix.rs:67-454`).
-  - Writes `steam_appid.txt` into the game working dir only when the game does not ship
-    one (`crate::core::fsutil::ensure_steam_appid_logged`, `prefix.rs:58-61`).
+  - Writes `steam_appid.txt` into the game working dir (`LaunchInfo::command`'s `cwd`)
+    only when the game does not ship one (`crate::core::fsutil::ensure_steam_appid_logged`,
+    `prefix.rs:58-61`).
 
 > **umu note:** under umu the same `WineTkgRunner::prepare_prefix` still runs, so
 > compatdata pre-creation and the in-Wine Steam runtime logic are not skipped.
@@ -302,7 +339,7 @@ script through `/bin/sh` on `ENOEXEC`.
 
 `aurelia config game <id> --prefix <DIR>` (01365eb) stores `prefix_dir` in the game's
 `GameConfig` (`src/core/config.rs:61`, read through `LauncherConfig::prefix_dir(app_id)`,
-`:230`). `--no-prefix` goes back to Steam's compatdata folder. `DIR` takes the place of
+`:272`). `--no-prefix` goes back to Steam's compatdata folder. `DIR` takes the place of
 `steamapps/compatdata/<appid>`, so the Wine prefix is `DIR/pfx`:
 
 - `wineprefix_for_game` (`src/core/paths.rs:59`) returns `DIR/pfx` before looking at the
@@ -376,9 +413,9 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
 - **Does:** Builds a `LaunchContext` and calls `runner.build_command(&runner_ctx)`,
   storing the result in `ctx.command_spec` (`build_command.rs:11-21`).
 - **The actual assembly for Proton games is `WineTkgRunner::build_command`**
-  (`src/launch/runners/wine_tkg/mod.rs:119-222`):
+  (`src/launch/runners/wine_tkg/mod.rs:119-218`):
   1. `resolve_proton_required(ctx)` → runtime name (per-game forced version wins,
-     else `ctx.proton_path`) (`:125`, `:307-321`).
+     else `ctx.proton_path`) (`:125`, `:303-317`).
   2. `crate::core::runner::resolve_runner(proton, library_root)` → on-disk runner path
      (`:126`), then `classify_runner` only logs whether it is Proton, wine-tkg/plain Wine
      or unknown (`:133-153`).
@@ -390,12 +427,14 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
      `launch_info.arguments`. User `launch_options` are **not** added here any more; the
      `UserLaunchOptions` stage applies them after Preflight (§3.11). The same holds for
      `LuxtorpedaRunner` and `NativeRunner`.
-  5. `spec.env = self.build_env(ctx).await?` (`:207`). Under umu it then adds
-     `GAMEID=<appid>` and `PROTONPATH=<derive_runner_root(runner)>` (`:209-219`).
+  5. `spec.env = self.build_env(ctx).await?` (`:200`). Under umu it then adds
+     `GAMEID=umu-<appid>` (`compat::umu::game_id`, since v0.4.1; umu derives `SteamAppId`
+     from it) and `PROTONPATH=<derive_runner_root(runner)>`, then applies the user's
+     `play --umu-env` variables over them (`apply_env`) (`:202-215`).
 
   Resulting command for Proton: **`<proton> run <game.exe> <args…>`**, env per §3.7.
   Under umu: **`<umu-run> <game.exe> <args…>`**. For native: program is the exe directly.
-  For luxtorpeda: **`<luxtorpeda> run <game.exe> <args…>`** (`luxtorpeda.rs:83-110`).
+  For luxtorpeda: **`<luxtorpeda> run <game.exe> <args…>`** (`luxtorpeda.rs:83-108`).
 
 ### 3.9 PrecacheShaders (`stages/precache_shaders.rs`)
 - **Reads:** `launcher_config.shader_precache`, `ctx.resolved_install_dir`,
@@ -413,10 +452,11 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
 ### 3.10 Preflight (`stages/preflight.rs`)
 - **Reads:** `ctx.command_spec` (program, first arg = game exe, cwd, `WINEPREFIX`).
 - **Does (each a `PreflightCheck`):** runner binary exists and is a file
-  (`:72-92`); game executable exists (for a native target the program itself; otherwise
-  `spec.args[0]` when it looks like a path, with an install-dir fallback) (`:94-178`);
-  working dir exists & is dir (`:180-205`); `WINEPREFIX` exists & is dir (`:207-233`);
-  runner is executable by unix mode bits (`:235-278`). A native game binary inside the
+  (`:74-94`); game executable exists (for a native target the program itself; otherwise
+  `spec.args[0]` when it looks like a path, with an install-dir fallback) (`:96-180`);
+  working dir exists & is dir (`:182-227`; since v0.4.0 a missing working dir inside the
+  install dir is created, as Steam does); `WINEPREFIX` exists & is dir (`:229-255`);
+  runner is executable by unix mode bits (`:257-300`). A native game binary inside the
   install dir that lacks the exec bit gets `chmod +x` instead of failing. First failure →
   typed `LaunchError`. Sets `ctx.resolved_install_dir`, `ctx.executable_exists` and
   `ctx.resolved_executable_path`.
@@ -425,6 +465,26 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
 > **umu note:** under umu `spec.program` is the absolute plugin-resolved `umu-run`, so the
 > runner-binary check applies to it unchanged. Preflight runs before ApplyLaunchScript,
 > so it validates the real runner, not the wrapping script.
+
+### 3.10a ApplyLinuxRuntime (`stages/linux_runtime.rs`, v0.4.1)
+- **Reads:** `ctx.linux_runtime`, `ctx.command_spec`, `ctx.launcher_config`,
+  `ctx.user_config`, `ctx.steam_enabled`.
+- **Does:** Skipped off Linux and for umu and luxtorpeda launches. A native game uses the
+  runtime ResolveLinuxRuntime found. Otherwise, for a spec whose program is a `proton`
+  script, `proton_runtime` reads the runtime the build's `toolmanifest.vdf` requires
+  (`require_tool_appid`), unless `linux_runtime` is off, the game's choice is `none`, or the
+  launch uses the in-Wine Steam runtime (`SteamMode::InWineRuntime`, which needs the master
+  prefix); a runtime that isn't installed is skipped with a warning. Proton's `run` verb
+  becomes `waitforexitandrun`, since the container exits with Proton. `linux_runtime::wrap`
+  (`src/launch/linux_runtime.rs:370`) then rewrites the spec like Steam does:
+  `<_v2-entry-point> --verb=waitforexitandrun -- [<scout entry> --] <program> <args…>`,
+  and fills `STEAM_COMPAT_APP_ID`, `STEAM_COMPAT_TOOL_PATHS` (the Proton dir and the
+  runtime dirs), `STEAM_COMPAT_LIBRARY_PATHS`, `STEAM_COMPAT_INSTALL_PATH` and
+  `STEAM_COMPAT_CLIENT_INSTALL_PATH` where the spec doesn't set them already.
+- **Outputs:** the wrapped `ctx.command_spec`, a `RuntimeEvent::Applied` for the caller and a
+  `linux_runtime_applied` log event. It runs after Preflight, so Preflight still checks the
+  real runner, and before UserLaunchOptions and ApplyLaunchScript, so user wrappers and a
+  launch script wrap the container command.
 
 ### 3.11 UserLaunchOptions (`stages/user_launch_options.rs`)
 - **Reads:** `ctx.user_config.launch_options`, `ctx.command_spec`.
@@ -464,12 +524,12 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
   `map_io_error` for a friendly lock/duplicate message (`:52-64`). Right after spawn it
   records a `RunningGame` (`compat::running::record_launch`) so `aurelia stop` works
   even while the pipeline's verification is still running. `play_game` refines the
-  record later. `aurelia stop` (`SteamClient::stop_game`, `src/steam_client/process.rs:172`)
+  record later. `aurelia stop` (`SteamClient::stop_game`, `src/steam_client/process.rs:194`)
   then ends the recorded process tree with `compat::proc_admin::kill_process_tree`
   (`src/compat/proc_admin.rs:70`).
 - **Fallback path:** if `ctx.runner` is `None`, uses the legacy
   `SteamClient::internal_legacy_launch_adhoc` (`:76-116`).
-- Each runner's `launch` (`wine_tkg/mod.rs:224-259`, `luxtorpeda.rs:112-137`,
+- Each runner's `launch` (`wine_tkg/mod.rs:220-255`, `luxtorpeda.rs:110-135`,
   `NativeRunner::launch`) builds a `std::process::Command` from the spec, sets cwd/env,
   redirects stdout/stderr (WineTKG sends stderr to `WINE_LOG_OUTPUT`, other output
   through `logging::relay`), and `spawn()`s.
@@ -491,19 +551,19 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
 | Runner trait + `CommandSpec` + `LaunchContext` | `Runner`, `CommandSpec`, `LaunchContext` | `src/launch/runners/runner.rs` |
 | Proton/Wine runner (also the umu path) | `WineTkgRunner` | `src/launch/runners/wine_tkg/mod.rs` (+ `prefix.rs`, `env.rs`, `steam_mode.rs`) |
 | Luxtorpeda runner (external-tool pattern) | `LuxtorpedaRunner` | `src/launch/runners/luxtorpeda.rs` |
-| Native runner | `NativeRunner` | `src/launch/stages/resolve_components.rs:14-138` |
+| Native runner | `NativeRunner` | `src/launch/stages/resolve_components.rs:14-142` |
 | umu-launcher plugin | `ensure_installed`, `installed` | `src/compat/umu.rs`, `src/compat/plugin.rs` |
 | **`proton run` vs `wine` wrapper** | `build_runner_command` | `src/core/runner.rs:7-42` |
 | Runtime name → on-disk path | `resolve_runner` / `resolve_runner_opt_in` | `src/core/runner.rs:62`, `:106-180` |
 | Libraries searched for runners | `runner_library_roots` | `src/core/runner.rs:85` |
-| Runner root from binary | `derive_runner_root` | `src/core/runner.rs:498-511` |
+| Runner root from binary | `derive_runner_root` | `src/core/runner.rs:497-510` |
 | Bundled DXVK/VKD3D/nvapi detection | `detect_runner_components` | `src/core/components.rs:40` |
 | WINEDLLOVERRIDES builder / merge | `build_dll_overrides`, `merge_dll_overrides`, `fill_dll_overrides` | `src/core/dll_overrides.rs:125`, `:55`, `:92` |
 | DLL symlinks in the prefix | `deploy_dll_symlinks`, `cleanup_dll_symlinks` | `src/core/dll_symlinks.rs:49`, `:147` |
 | Per-game WINEPREFIX | `wineprefix_for_game` / `steam_wineprefix_for_game` | `src/core/paths.rs:59`, `:50` |
-| Per-game custom prefix | `LauncherConfig::prefix_dir`, `absolute_prefix_dir` | `src/core/config.rs:230`, `src/app/commands/config.rs` |
-| Game's own library / compatdata | `game_library_root`, `game_compat_data_dir`, `compat_data_dir` | `src/core/paths.rs:125`, `:99`, `:187` |
-| Fake-steam trap / host Steam | `setup_fake_steam_trap`, `host_steam_client_path` | `src/core/steam_host.rs:6`, `:37` |
+| Per-game custom prefix | `LauncherConfig::prefix_dir`, `absolute_prefix_dir` | `src/core/config.rs:272`, `src/app/commands/config.rs` |
+| Game's own library / compatdata | `game_library_root`, `game_compat_data_dir`, `compat_data_dir` | `src/core/paths.rs:170`, `:99`, `:232` |
+| Fake-steam trap / host Steam | `setup_fake_steam_trap`, `host_steam_client_path` | `src/core/steam_host.rs:7`, `:38` |
 | Running-game record / stop | `record_launch`, `kill_process_tree` | `src/compat/running.rs:106`, `src/compat/proc_admin.rs:70` |
 | Proton install/discovery | `compat_tools_dir`, `list_installed`, `valve_app_id` | `src/compat/proton.rs:178,191,685` |
 | Anti-cheat detection / runtime env | `detect`, `runtime_env`, `installed_runtimes` | `src/compat/anticheat.rs` |
@@ -512,8 +572,8 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
 | Shader pre-cache | `shader_cache_dir`, `cache_env`, `precache` | `src/launch/shaders.rs` |
 | Launch scripts | `resolve`, `template` | `src/launch/launch_script.rs` |
 | Game handle (child or elevated) | `GameProcess`, `needs_elevation` | `src/launch/game_process.rs` |
-| Pipeline invocation (builds `PipelineContext`) | `SteamClient::spawn_game_process` | `src/steam_client/process.rs:546-594` |
-| Master-Steam install (separate flow) | `install_master_steam` | `src/launch/mod.rs:57+` |
+| Pipeline invocation (builds `PipelineContext`) | `SteamClient::spawn_game_process` | `src/steam_client/process.rs:666-718` |
+| Master-Steam install (separate flow) | `install_master_steam` | `src/launch/mod.rs:58+` |
 
 ### 4.1 `build_runner_command`: the wrapper decision (`src/core/runner.rs:7-42`)
 Given a runner path it:
@@ -543,39 +603,46 @@ pointing `--proton` at it.
 
 | Runner | `program` | `args` (head) | Env highlights |
 |--------|-----------|---------------|----------------|
-| `NativeRunner` | game exe | game args | `SteamAppId`, user env, scout `LD_LIBRARY_PATH` for 32-bit |
+| `NativeRunner` | game exe (macOS: the bundle's `CFBundleExecutable`) | game args | `SteamAppId`, user env, scout `LD_LIBRARY_PATH` for 32-bit without a container |
+| `NativeRunner` + umu (v0.4.1) | `<umu-run>` | game exe + args | `SteamAppId`, user env, `GAMEID=umu-<appid>`, `PROTONPATH=umu-scout\|umu-sniper`, `STEAM_COMPAT_INSTALL_PATH`, `--umu-env` |
 | `WineTkgRunner` (Proton) | `<proton>` (or `wine`) | `run` + game exe + args (`run` only if proton) | full `STEAM_COMPAT_*`, `WINEPREFIX`, `WINEDLLOVERRIDES`, `WINEDLLPATH`, … |
-| `WineTkgRunner` + umu | `<umu-run>` | game exe + args (no `run`) | same as above, plus `GAMEID`, `PROTONPATH` |
+| `WineTkgRunner` + umu | `<umu-run>` | game exe + args (no `run`) | same as above, plus `GAMEID=umu-<appid>`, `PROTONPATH`, `--umu-env` |
 | `LuxtorpedaRunner` | `<luxtorpeda>` | `run` + game exe + args | `STEAM_COMPAT_*` quartet + trap |
 
-A launch script (§3.12) then replaces `program` with the script and shifts the original
-program into `args[0]`.
+Since v0.4.1 ApplyLinuxRuntime (§3.10a) first wraps a `NativeRunner` or Proton spec (not a
+umu or luxtorpeda one) in the Steam Linux Runtime: `program` becomes the runtime's
+`_v2-entry-point` and the args `--verb=waitforexitandrun -- <program> <args…>`, with Proton's
+`run` turned into `waitforexitandrun`. A launch script (§3.12) then replaces `program` with
+the script and shifts the original program into `args[0]`.
 
 ---
 
 ## 6. Who builds the context
 
 The pipeline is invoked by `SteamClient::spawn_game_process`
-(`src/steam_client/process.rs:546-594`): it constructs `PipelineContext::new(app_id)`,
+(`src/steam_client/process.rs:666-718`): it constructs `PipelineContext::new(app_id)`,
 populates `app`, `launch_info`, `launcher_config`, `user_config`, `proton_path`,
-`force_native_engine`, `force_umu`, `launch_script_override`, `disable_launch_script`,
-`steam_enabled`, `skip_shaders`, `on_shader_event`, attaches a `LaunchSession` +
+`force_native_engine`, `force_umu`, `umu_request`, `launch_script_override`,
+`disable_launch_script`, `steam_enabled`, `skip_shaders`, `on_shader_event`,
+`on_runtime_event`, attaches a `LaunchSession` +
 `EventLogger`, then runs `LaunchPipeline::with_default_stages()` and returns `ctx.child`.
 **Any new context field must be set here.**
 
 `play_game` (`src/steam_client/launch.rs`) calls it for every non-Windows-native launch,
 wraps the returned `Child` into a `GameProcess`, and before that, for a Proton launch with
-`anticheat_auto_install` on, runs `ensure_anticheat_runtimes` (§3.3).
+`anticheat_auto_install` on, runs `ensure_anticheat_runtimes` (§3.3), and with
+`linux_runtime_auto_install` on, `ensure_linux_runtime` (see
+[05](Architecture-05-Steam-Library-Launch)).
 
 ### 6.1 The Windows-native path and elevated retry
 
 On Windows (or with `--windows`), `play_game` calls `spawn_windows_native`
-(`process.rs:467-509`) instead of the pipeline. It resolves the exe, args and working dir
+(`process.rs:581-629`) instead of the pipeline. It resolves the exe, args and working dir
 (`resolve_exec_plan`), writes `steam_appid.txt` only if absent, sets `SteamAppId` + user
 env and spawns the exe. If the spawn fails with `ERROR_ELEVATION_REQUIRED` (740,
 `game_process::needs_elevation`), the game's manifest demands administrator rights (for
 example games that install a kernel anti-cheat driver), and `spawn_windows_elevated`
-(`process.rs:513-544`) retries the way Steam does (828b341): it calls
+(`process.rs:633-664`) retries the way Steam does (828b341): it calls
 `game_process::elevated::spawn`, which runs `ShellExecuteExW` with the `runas` verb (the
 UAC prompt) on a blocking task, quoting the args with `windows_command_line` (MSVC CRT
 rules). A declined prompt surfaces as "administrator prompt was declined". The elevated
@@ -595,21 +662,26 @@ elevated game.
 
 `umu-launcher` exposes `umu-run`, which itself wraps Proton (`PROTONPATH`), manages the
 prefix/compatdata, and provides the Steam Linux Runtime container. Aurelia integrates it as
-an optional, downloaded plugin that wraps the normal Proton path:
+an optional, downloaded plugin (or, since v0.4.1, an external `umu-run` named with
+`play --umu-run`) that wraps the normal Proton path and, since v0.4.1, native Linux games:
 
-1. **Selection: `ResolveComponentsStage::execute`** (`resolve_components.rs:245-300`).
-   `wants_umu` decides, `compat::umu::ensure_installed` resolves the binary, and
+1. **Selection: `ResolveComponentsStage::execute`** (`resolve_components.rs:385-445`).
+   `wants_umu` decides (`--umu`, a set `umu_request`, or a game pinned to `umu`),
+   `compat::umu::ensure_installed` resolves the binary, and
    `ctx.use_umu` / `ctx.umu_run` are threaded into `LaunchContext`. The runner stays
    `WineTkgRunner`.
 2. **Command: `WineTkgRunner::build_command`** (`wine_tkg/mod.rs:162-173`). `umu-run` is the
    program and the game exe is `args[0]`, with **no `run` sub-command**.
-3. **Environment: `WineTkgRunner::build_command`** (`wine_tkg/mod.rs:209-219`) adds
-   `GAMEID` (the plain appid) and `PROTONPATH` (the runner root of the resolved Proton) on
-   top of the normal `build_env` output, so `WINEPREFIX`, `STEAM_COMPAT_*`,
+3. **Environment: `WineTkgRunner::build_command`** (`wine_tkg/mod.rs:202-215`) adds
+   `GAMEID` (`umu-<appid>` since v0.4.1) and `PROTONPATH` (the runner root of the resolved
+   Proton) on top of the normal `build_env` output, then the user's `--umu-env` variables, so `WINEPREFIX`, `STEAM_COMPAT_*`,
    `WINEDLLOVERRIDES`, `WINEDLLPATH`, display, GPU and MangoHud variables are the same as
    for a direct Proton launch.
 
 Proton-specific behaviour that still runs under umu: compatdata pre-creation and the
 in-Wine Steam runtime in `prepare_prefix`, Aurelia's DLL resolution, symlink deployment
 and `WINEDLLOVERRIDES`/`WINEDLLPATH` injection, and the `STEAM_COMPAT_CLIENT_INSTALL_PATH`
-host-bridge / fake-trap logic. Details and limitations: [17](Architecture-17-umu-Runner).
+host-bridge / fake-trap logic. A native Linux game under umu runs through
+`umu_native_command` (§3.4) in umu's `umu-scout` / `umu-sniper` container instead.
+ApplyLinuxRuntime leaves umu launches alone, so the container is always umu's. Details and
+limitations: [17](Architecture-17-umu-Runner).

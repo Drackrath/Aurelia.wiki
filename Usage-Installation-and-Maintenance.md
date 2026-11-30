@@ -18,14 +18,16 @@ aurelia install <APP_ID> [-p <windows|linux>] [--library <PATH>] [--language <NA
 | `-l, --library <PATH>` | Steam library folder (drive/location) to install into: a library root containing a `steamapps` directory, as listed by [`aurelia libraries`](#libraries). Defaults to the configured `steam_library_path`. |
 | `--language <NAME>` | Steam language to install, e.g. `german` (see [Language](#language) below). Defaults to the language Steam or Aurelia is set to, else English. |
 | `-d, --dry-run` | Don't install. Just report the estimated download and on-disk size and the languages the game offers. |
-| `-r, --restart-steam` | When installing a DLC, stop the Steam client and restart it afterward so the running client picks up the change (Windows and Linux). Without it, it only warns. |
+| `-r, --restart-steam` | Stop Steam around the install and restart it afterward. For a DLC, so the running client picks up the change (without it, it only warns). On Linux, also for either build of a game that ships both Windows and Linux builds, so Aurelia can set or remove its Steam Play tool (see [Dual-platform games](#dual-platform-games)). Without it, those installs refuse to run while Steam is open. |
 
-If `--platform` is omitted, the available platforms are detected and the first one is
-chosen (printed as `Auto-selected platform: ...`). Progress is streamed to the terminal, and
+If `--platform` is omitted, the available platforms are detected and one is chosen (printed
+as `Auto-selected platform: ...`): Windows, then Linux on Windows and Linux hosts, and macOS,
+then Windows, then Linux on macOS. Progress is streamed to the terminal, and
 the command exits non-zero if the download fails.
 
-Before downloading, `install` checks that the target drive has room for the game. If not, it
-fails with `"type": "disk_full"` (exit 85) and downloads nothing. A drive that fills up
+Before downloading, `install` checks that the target drive has room for the game. Files of the
+game already on disk (a resume, a reinstall) count towards it. If there isn't room, it fails
+with `"type": "disk_full"` (exit 85) and downloads nothing. A drive that fills up
 during the download ends the install the same way, at once rather than after trying every
 CDN host. See [Exit codes](Usage-Exit-Codes-and-Logging).
 
@@ -50,7 +52,8 @@ With `--dry-run`, nothing is downloaded. Aurelia prints the estimated **download
 derived from PICS depot metadata, and the languages the game offers. With `--json` it emits
 `{ "app_id", "platform", "download_size", "disk_size", "depot_count", "languages",
 "default_language", "installed_language" }` (sizes in bytes), useful for an install dialog.
-The estimate covers the base game (DLC depots are excluded). A dry run also works for a game
+For a game the estimate covers its own depots (DLC depots are excluded). For a DLC app id it
+covers the depots that DLC installs. A dry run also works for a game
 that is already installed. Pass `--platform` to get the list for the installed build.
 
 ```bash
@@ -90,6 +93,25 @@ directory and registered in the base game's `appmanifest`: its depots are added 
 `dlcappid` tag and the DLC is removed from the manifest's `DisabledDLC` list, so the game
 recognises it as installed and **enabled**. The base game must already be installed.
 
+- The DLC's depots are read from the base game's appinfo (the rows tagged with the DLC's id)
+  as well as from the DLC's own appinfo. Depots the base game itself installs are left to the
+  base game.
+- The DLC follows the platform of the installed base game's build.
+- A DLC with no depots for that build (a licence-only DLC, or one whose content ships with the
+  base game) is only registered and enabled. Nothing is downloaded.
+- The free-space check runs against the drive of the **base game's** library. It is skipped
+  when the base game's `appmanifest` already records the DLC.
+- Installing a DLC again updates the manifest id and size of its depots that are already
+  recorded, instead of keeping the old ones.
+
+**Depot selection:** On a 64-bit system, a 32-bit depot (`osarch` `32`) is skipped when the
+same platform has a 64-bit depot for the same app or DLC, like Steam does. Both often ship the
+same paths with different content. Depots whose decryption key Steam refuses (content the
+account can't access) are skipped and are not counted in the install's total size.
+
+**Owner:** When Aurelia writes an `appmanifest` that has no `LastOwner` yet (a new install,
+or [`import`](#import)), it records the signed-in account there, as Steam does.
+
 ```bash
 aurelia install 1245620
 aurelia install 1245620 --platform windows
@@ -100,6 +122,50 @@ background even if the foreground command is interrupted (Ctrl+C detaches the cl
 does **not** cancel the download). Use [`install pause`](#install-pause--install-stop) or
 [`install stop`](#install-pause--install-stop) to end it, or
 [`install list`](#install-list) to see what's running and what's waiting.
+
+### Dual-platform games
+
+On Linux, Steam swaps a game that ships both Windows and Linux builds to the build it
+prefers when it starts. `install` keeps the build you installed:
+
+- Installing the **Windows** build marks the `appmanifest` as a Windows build on Linux (the
+  `platform_override_*` keys Steam writes itself) and, when the game has no Steam Play tool
+  yet, sets one in Steam's `config.vdf`: the newest installed Proton whose name doesn't
+  contain `latest`, else `proton_experimental`. It prints
+  `Set Steam Play tool <tool> for <id> so Steam keeps the Windows build.`
+- Installing the **Linux** build removes those keys and removes a Steam Play tool that
+  forces Windows builds for the game, printing `Removed Steam Play tool <tool> …`.
+
+Steam overwrites `config.vdf` on exit, so when the tool has to be set or removed, the install
+refuses to run while Steam is open unless `--restart-steam` is given. A failed `config.vdf`
+edit only warns. DLC installs are not affected.
+
+On Linux, installing a Windows build into a library that can't hold symlinks (e.g. an NTFS or
+exFAT drive) warns, because a Proton prefix needs them: the game's prefix is placed in the
+main library instead, or, if that can't hold symlinks either, won't work.
+
+### Platform switch
+
+Installing a game for another platform than the one on disk (for example
+`install <id> --platform linux` over an installed Windows build) **switches** the install
+instead of downloading it from scratch, like Steam:
+
+- Aurelia first reads the manifests of both builds (progress state `verifying`). Files whose
+  content is the same in both builds are hard-linked to their new paths, and changed files are
+  rebuilt from any chunk of the old build with the same hash. Only chunks found nowhere on
+  disk are downloaded. `total_bytes` is the new build's real size, and the progress events
+  carry `fetch_bytes`, the part still to download (see [Download behaviour](#download-behaviour)).
+- The free-space check counts only what the switch really writes beside the installed build
+  (rebuilt and downloaded files). If that doesn't fit, it fails with `"type": "disk_full"`
+  before changing anything.
+- The old build stays whole until the switch finishes, so an interrupted switch leaves a
+  working install and can be [resumed](#install-resume). Afterwards the files only the old
+  build used are deleted and its depots are removed from the `appmanifest`. Installed depots
+  of other platforms that the new build doesn't replace are kept.
+
+A switch also happens when [`play`](Usage-Launching#per-game-platform) installs the build that
+[`config game --platform`](Usage-Configuration#config-game) pins, or when that setting is
+changed with [`config platform-switch-install`](Usage-Configuration#config-platform-switch-install) set to `switch`.
 
 ## Install backlog
 
@@ -240,6 +306,9 @@ Installs, updates, verifies and workshop downloads share one download engine:
 - **Download limit.** [`config download-limit`](Usage-Configuration#config-download-limit)
   caps all downloads together, in kbit/s. A running download follows a change within about
   5 seconds.
+- **Depot keys.** The decryption keys of all depots are requested up front, in parallel. A
+  depot whose key Steam refuses (content the account can't access) is skipped and its size
+  is taken out of `total_bytes`, so the percentage matches what is actually downloaded.
 - **Safety checks.** Every downloaded chunk is size-capped and SHA-1 checked before it is
   written, and a chunk that fails is fetched again. A depot manifest entry whose path or
   symlink would point outside the game folder fails the install instead of being written.
@@ -247,11 +316,12 @@ Installs, updates, verifies and workshop downloads share one download engine:
 With `--json`, progress is a stream of single-line events on **stderr**:
 
 ```json
-{"event":"progress","state":"downloading","bytes_downloaded":4455272044,"reused_bytes":0,"total_bytes":13995815854,"percent":31.8,"depot_id":1145361,"depot_bytes_downloaded":4455272044,"depot_total_bytes":11406885121,"depot_percent":39.1,"speed_bps":11715211,"eta_seconds":758,"file":"Downloading depot 1145361"}
+{"event":"progress","state":"downloading","bytes_downloaded":4455272044,"reused_bytes":0,"fetch_bytes":null,"total_bytes":13995815854,"percent":31.8,"depot_id":1145361,"depot_bytes_downloaded":4455272044,"depot_total_bytes":11406885121,"depot_percent":39.1,"speed_bps":11715211,"eta_seconds":758,"file":"Downloading depot 1145361"}
 ```
 
 `bytes_downloaded` counts everything in place so far, including `reused_bytes`, the part
-found on disk. `speed_bps` and `eta_seconds` count network bytes only and are averaged over
+found on disk. `fetch_bytes` is the number of bytes still to download from the network when
+that is known up front (a [platform switch](#platform-switch)), otherwise `null`. `speed_bps` and `eta_seconds` count network bytes only and are averaged over
 the last 5 seconds, so a resume that first re-checks gigabytes from disk doesn't report a
 misleading speed. `state` is `queued`, `downloading`, `verifying` or `moving`. The final
 `{"event":"result",…}` line goes to stdout.
@@ -327,6 +397,10 @@ fix the compatibility tool in Steam:
 [`proton mappings`](Usage-Proton-and-Wine-Runtimes#proton-mappings) shows mappings that
 point at a tool that is no longer installed.
 
+`update` and `verify` change an existing install only: for a game without an
+`appmanifest_<APP_ID>.acf` they fail with `"type": "not_found"` and point at
+[`install`](#install), or at [`import`](#import) when the files are already on disk.
+
 `update` and `verify` skip the depots of DLC the account has no licence for, and they keep
 the fields Steam itself wrote into the `appmanifest` (its `UserConfig` block and the DLC tags
 on depots) instead of rewriting the file from scratch.
@@ -369,13 +443,14 @@ Move an installed game to a different Steam library folder, updating Steam's on-
 so the client recognises the game at its new path instead of reporting it as missing.
 
 ```text
-aurelia move <APP_ID> <LIBRARY> [--restart-steam]
+aurelia move <APP_ID> <LIBRARY> [--restart-steam] [--unify[=destination|source]]
 ```
 
 | Option | Description |
 | --- | --- |
 | `<LIBRARY>` | Destination Steam **library root** (the folder containing `steamapps/`), e.g. `D:\SteamLibrary`. Must already be a Steam library. |
 | `-r, --restart-steam` | Stop Steam for the duration of the move and restart it afterward. |
+| `--unify[=<COPY>]` | The game is already installed in the destination library: settle the duplicate instead of refusing (see [Duplicate installs](#duplicate-installs)). `--unify` (or `--unify=destination`) keeps the destination's copy and deletes this one. `--unify=source` replaces the destination's copy with this one. |
 
 The move relocates three things and reconciles Steam's bookkeeping:
 
@@ -387,21 +462,66 @@ The move relocates three things and reconciles Steam's bookkeeping:
   location (best-effort: Steam reconciles it from the manifests on next launch if the file
   can't be edited cleanly).
 
-Progress is streamed with a `MOVING` percentage. Moves within the same drive use an instant
-`rename`. Moves to another drive copy with byte-level progress. The **source is deleted only
-after the copy fully succeeds**, so an interrupted cross-drive move never loses the original.
+**Checks first.** Every check runs before Steam is stopped and before anything is changed:
+the game folder exists, the destination is a Steam library and not the one the game is
+already in (a symlinked path such as `~/.steam/steam` counts as the same library), nothing
+is in the way at the destination, and, for a move to another drive, the destination has
+room for the files (and for the prefix when it moves to the same drive). Warnings, such as a
+destination that is not registered in `libraryfolders.vdf`, are printed before the move
+starts.
+
+**Safe moves.** Progress is streamed with a `MOVING` percentage. Moves within the same drive
+use an instant `rename`. Moves to another drive copy with byte-level progress, keeping
+symlinks and permissions. The move is all-or-nothing: the copies are placed first, the
+`appmanifest` is switched over, and only then are the originals deleted. If any step fails,
+the partial copies are removed and everything already moved is put back, so the game stays
+installed at its old location.
+
+**Libraries without symlinks.** A library on a filesystem that can't hold symlinks (e.g. an
+NTFS or exFAT drive mounted on Linux) can still take the game: symlinks inside the game files
+are replaced by copies of their targets, and dangling ones are dropped. The Proton prefix
+needs symlinks, so it stays in (or moves to) the **main library** instead
+(`steamapps/compatdata/<appid>` there), where launches find it. If the main library can't hold
+symlinks either, the prefix stays where it is and its location is saved as the game's
+[custom prefix](Usage-Configuration#custom-prefix). A prefix set with
+`config game --prefix` outside a library is never moved. The warning printed before the move
+says where the prefix ends up and how many links are copied or dropped.
 
 Steam rewrites these files on exit, so the move **refuses to run while Steam is open**
 unless you pass `--restart-steam`, which makes Aurelia stop Steam, move, then start it
 again. This works on Windows and Linux. Steam is started again even when the move fails.
-The destination must already be a registered Steam library (add a drive via Steam →
-Settings → Storage first). Aurelia warns if it isn't. Like `uninstall`, `move` (and
-[`relink`](#relink)) refuse a game whose `installdir` is unsafe.
+The destination must already be a Steam library (add a drive via Steam → Settings →
+Storage first). Like `uninstall`, `move` (and [`relink`](#relink)) refuse a game whose
+`installdir` is unsafe.
+
+With `--json` the command prints `{ "app_id", "status": "moved", "unified", "library",
+"steam_restarted", "prefix_path", "links_copied", "links_skipped", "warnings" }`.
+`unified` is `"destination"`, `"source"` or `null`, and `prefix_path` is where the game's
+prefix is afterwards (`null` when it has none).
 
 ```bash
 aurelia move 1245620 D:\SteamLibrary
 aurelia move 1245620 /mnt/games/SteamLibrary --restart-steam
+aurelia move 1245620 /mnt/games/SteamLibrary --unify          # keep the copy already there
+aurelia move 1245620 /mnt/games/SteamLibrary --unify=source   # replace it with this one
 ```
+
+### Duplicate installs
+
+When the destination library already has its own `appmanifest` for the game (see
+[`duplicates`](#duplicates)), `move` refuses and names that library, suggesting `--unify`.
+With it:
+
+- **`--unify`** keeps the destination's copy and deletes the game folder in the source
+  library along with its `appmanifest`. The kept copy must be fully installed. If its build
+  differs from the deleted one, a warning says the game may need an update.
+- **`--unify=source`** moves this copy over the destination's. The destination's folder and
+  `appmanifest` are first renamed aside (with an `.aurelia-replaced` suffix), and deleted only
+  after the move succeeded, so a failed move puts them back. A leftover `.aurelia-replaced`
+  from an earlier run makes the move refuse until you remove it.
+
+If both libraries have a Proton prefix for the game, the destination's is used and the other
+one is left untouched, with a warning naming both paths.
 
 ## `relink`
 
@@ -420,8 +540,8 @@ aurelia relink <APP_ID> <LIBRARY> [--restart-steam]
 
 It moves the `appmanifest_<appid>.acf` to the destination library and updates
 `libraryfolders.vdf`. The game files and Proton prefix are left untouched. Fails if the files
-aren't present at the destination. Like `move`, it refuses to run while Steam is open unless
-`--restart-steam` is given.
+aren't present at the destination. Like `move`, it checks everything before Steam is
+stopped, and refuses to run while Steam is open unless `--restart-steam` is given.
 
 ```bash
 aurelia relink 1245620 D:\SteamLibrary --restart-steam

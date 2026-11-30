@@ -73,16 +73,20 @@ A bare `aurelia` (no subcommand) prints an ASCII banner + full long help
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `login` | `-u/--username`, `-p/--password`, `-g/--guard`, `--qr`, `--code`/`--pin`, `--health`, `--reconnect` | `cmd_login` `src/app/commands/auth.rs:126` (+ `cmd_login_qr` 245, `cmd_login_json` 554, `cmd_login_health` 734, `cmd_login_reconnect` 760) |
-| `logout` | | `cmd_logout` `src/app/commands/auth.rs:701` |
-| `account` | | `cmd_account` `src/app/commands/library.rs:369` |
-| `wallet` | | `cmd_wallet` `src/app/commands/market.rs:34` |
+| `login` | `-u/--username`, `-p/--password`, `-g/--guard`, `--qr`, `--code`/`--pin`, `--health`, `--reconnect` | `cmd_login` `src/app/commands/auth.rs:126` (+ `cmd_login_qr` 245, `cmd_login_json` 554, `cmd_login_health` 757, `cmd_login_reconnect` 783) |
+| `logout` | | `cmd_logout` `src/app/commands/auth.rs:724` |
+| `account` | | `cmd_account` `src/app/commands/library.rs:452` |
+| `wallet` | | `cmd_wallet` `src/app/commands/market.rs:39` |
 
-`login` enum variant: `src/app/cli/mod.rs:54` (flags in `LoginArgs`, `:545`). Password may come from `AURELIA_PASSWORD`.
+`login` enum variant: `src/app/cli/mod.rs:54` (flags in `LoginArgs`, `:582`). Password may come from `AURELIA_PASSWORD`.
 An empty username (typed empty, or stdin closed) stops the login with `no Steam username
 given` before the password prompt. `--qr` logs in via Steam Mobile QR. `--code`/`--pin`
 enters a Guard code interactively: the line is read through `output::read_line_opt`, never
-by steam-vent itself. `--health`/`--reconnect` are daemon-oriented.
+by steam-vent itself. `--health`/`--reconnect` are daemon-oriented. Since v0.4.0
+`login --json` sets a confirmation hook (`SteamClient::set_confirmation_hook`) and emits a
+`{"event": "confirmation_methods", "methods": [...]}` line on stderr as soon as Steam names the
+allowed Steam Guard methods (`email`, `device`, `device_confirmation`), so a driver can tell
+a code prompt from a mobile-app approval while it waits.
 
 `logout` (`cmd_logout`, `src/app/commands/auth.rs`) first revokes the stored refresh token at
 Steam (`SteamClient::revoke_refresh_token`, `Authentication.RevokeToken` with a permanent
@@ -96,23 +100,29 @@ failure, plain mode warns on stderr when Steam did not revoke the token.
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `list` | `-i/--installed`, `-s/--search`, `--online`, `--check-updates` | `cmd_list` `src/app/commands/library.rs:112` |
-| `info <app_ids...>` | `--extended`, `--no-cache`, `-l/--lang` | `cmd_info` `src/app/commands/info.rs:120` |
-| `available <app_id>` | | `cmd_available` `src/app/commands/install/manifests.rs:5` |
-| `dlc <app_id>` | | `cmd_dlc` `src/app/commands/info.rs:576` |
-| `achievements <app_id>` | `-l/--lang` | `cmd_achievements` `src/app/commands/info.rs:749` |
-| `depots <app_id>` | | `cmd_depots` `src/app/commands/info.rs:808` |
-| `depots files <app_id> <depot_id>` | `-m/--manifest`, `-b/--branch`, `-f/--filter` | `cmd_depots_command` `src/app/commands/depot.rs:15` (`cmd_depot_files` 109) |
+| `list` | `-i/--installed`, `-s/--search`, `--online`, `--check-updates` | `cmd_list` `src/app/commands/library.rs:215` |
+| `info <app_ids...>` | `--extended`, `--no-cache`, `-l/--lang` | `cmd_info` `src/app/commands/info.rs:122` |
+| `available <app_id>` | | `cmd_available` `src/app/commands/install/manifests.rs:6` |
+| `dlc <app_id>` | `--all` (also retired DLC), `--no-cache` | `cmd_dlc` `src/app/commands/info.rs:591` |
+| `achievements <app_id>` | `-l/--lang` | `cmd_achievements` `src/app/commands/info.rs:885` |
+| `depots <app_id>` | | `cmd_depots` `src/app/commands/info.rs:954` |
+| `depots files <app_id> <depot_id>` | `-m/--manifest`, `-b/--branch`, `-f/--filter` | `cmd_depots_command` `src/app/commands/depot.rs:16` (`cmd_depot_files` 110) |
 | `depots download <app_id> <depot_id> <path>` | `-m/--manifest`, `-b/--branch`, `-o/--output`, `-f/--force` | `cmd_depots_command` (`cmd_depot_download` 153) |
-| `launch-options <app_id>` | | `cmd_launch_options` `src/app/commands/info.rs:869` |
-| `branches <app_id>` | | `cmd_branches` `src/app/commands/info.rs:72` |
-| `set-branch <app_id> <branch>` | | `cmd_set_branch` `src/app/commands/info.rs:92` |
-| `set-language <app_id> <language>` | | `cmd_set_language` `src/app/commands/install/update.rs:37` |
-| `image <app_id>` | `-o/--output`, `-f/--force` | `cmd_image` `src/app/commands/info.rs:921` |
-| `inventory <app_id>` | `--context` (default 2) | `cmd_inventory` `src/app/commands/market.rs:8` |
+| `launch-options <app_id>` | | `cmd_launch_options` `src/app/commands/info.rs:1016` |
+| `branches <app_id>` | | `cmd_branches` `src/app/commands/info.rs:73` |
+| `set-branch <app_id> <branch>` | | `cmd_set_branch` `src/app/commands/info.rs:93` |
+| `set-language <app_id> <language>` | | `cmd_set_language` `src/app/commands/install/update.rs:38` |
+| `image <app_id>` | `-o/--output`, `-f/--force` | `cmd_image` `src/app/commands/info.rs:1074` |
+| `inventory <app_id>` | `--context` (default 2) | `cmd_inventory` `src/app/commands/market.rs:9` |
 
 `list --json` reports each installed game's `size_on_disk` (the appmanifest's `SizeOnDisk`
-in bytes, `null` when not installed).
+in bytes, `null` when not installed). Since v0.4.0 `list` also shows each app's `type`
+(`library_app_type`, `src/app/commands/library.rs`): `Removed` or `Delisted` from the store
+status, else the store app type, else `Soundtrack` for an install under `music/`. Types,
+store status and the hashed store artwork in `assets` (`library_art`) come from
+`info_cache/art_cache.json` (`CachedArt`), refreshed once per 14 days per app through
+`SteamClient::fetch_store_art`. All CLI tables are rendered by one helper,
+`app::output::table::Table` (`src/app/output/table.rs`, PowerShell-style columns, v0.4.0).
 
 `depots` uses the same args-conflict-with-subcommands pattern as `install` (`DepotsArgs` /
 `DepotsCommand`, `src/app/cli/depots.rs`): a bare app id lists the depots, `files` lists the
@@ -130,22 +140,33 @@ an update; it is registered in the install registry (`InstallGuard::begin`).
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `install <app_id>` | `-p/--platform`, `--restart-steam`, `--dry-run`, `-l/--library`, `--language`, plus subcommands `install list`, `install stop <app_id>` | `cmd_install` `src/app/commands/install/run.rs:30` (`cmd_install_dry_run` 316; `cmd_install_list` `src/app/commands/install/control.rs:96`, `cmd_install_stop` 7) |
-| `update [app_id]` | (omit id ⇒ list updatable) | `cmd_update` `src/app/commands/install/update.rs:18` / `cmd_check_updates` 59 |
-| `verify <app_id>` | | `cmd_verify` `src/app/commands/install/update.rs:5` |
+| `install <app_id>` | `-p/--platform`, `--restart-steam`, `--dry-run`, `-l/--library`, `--language`, plus subcommands `install list`, `install stop <app_id>` | `cmd_install` `src/app/commands/install/run.rs:44` (`cmd_install_dry_run` 429; `cmd_install_list` `src/app/commands/install/control.rs:97`, `cmd_install_stop` 8) |
+| `update [app_id]` | (omit id ⇒ list updatable) | `cmd_update` `src/app/commands/install/update.rs:19` / `cmd_check_updates` 60 |
+| `verify <app_id>` | | `cmd_verify` `src/app/commands/install/update.rs:6` |
 | `uninstall <app_id>` | `--delete-prefix` | `cmd_uninstall` `src/app/commands/install/control.rs:239` |
-| `move <app_id> <library>` | `--restart-steam` | `cmd_move` `src/app/commands/install/relocate.rs:5` |
-| `relink <app_id> <library>` | `--restart-steam` | `cmd_relink` `src/app/commands/install/relocate.rs:86` |
-| `import <app_id> <library>` | `-p/--platform`, `--restart-steam` | `cmd_import` `src/app/commands/install/relocate.rs:108` |
+| `move <app_id> <library>` | `--restart-steam`, `--unify[=destination\|source]` | `cmd_move` `src/app/commands/install/relocate.rs:5` |
+| `relink <app_id> <library>` | `--restart-steam` | `cmd_relink` `src/app/commands/install/relocate.rs:148` |
+| `import <app_id> <library>` | `-p/--platform`, `--restart-steam` | `cmd_import` `src/app/commands/install/relocate.rs:171` |
 
 `--restart-steam` on `install` (DLC), `move`, `relink`, `import` and `enable`/`disable` stops
-the host Steam client around the change and starts it again, on Windows and Linux, even if
-the operation fails (`with_steam_stopped` / `settle_with_restart`, `src/app/commands/common.rs`).
+the host Steam client around the change and starts it again, on Windows, Linux and (since
+v0.4.0) macOS, even if the operation fails (`with_steam_stopped` / `settle_with_restart`,
+`src/app/commands/common.rs`). Since v0.4.0 `install` also needs it, while Steam runs, for
+either build of a game that ships both Windows and Linux builds, so Aurelia can set or remove
+the game's Steam Play tool mapping (`src/app/commands/install/windows_build.rs`, see
+[04](Architecture-04-Steam-Content-Install)); without it those installs refuse.
+
+`move --unify` (v0.4.0) settles a game that is already installed in the destination library
+instead of refusing: `--unify` (`=destination`) keeps that copy and deletes this one,
+`--unify=source` replaces it with this one (`UnifyArg` → `library::relocate::plan::Unify`,
+see [12](Architecture-12-Cloud-Relocate)). `dlc --all` also lists retired DLC; `dlc` caches
+the DLC list and ownership (`config dlc-cache`, see [04](Architecture-04-Steam-Content-Install)),
+which `--no-cache` skips.
 
 `install` uses the args-conflict-with-subcommands pattern (`InstallArgs`
-`src/app/cli/install.rs:10`, `InstallAction` 41): a positional `app_id` installs, while
+`src/app/cli/install.rs:10`, `InstallAction` 47): a positional `app_id` installs, while
 `list`/`stop` subcommands manage in-flight installs. `run` (`src/app/run.rs`) packs the
-flags into an `InstallCommand` (`src/app/commands/install/run.rs:20`) for `cmd_install`.
+flags into an `InstallCommand` (`src/app/commands/install/run.rs:34`) for `cmd_install`.
 
 `install --language <name>` installs the game in that Steam language (for example
 `german`); it must be one of the languages the game offers, otherwise the install fails
@@ -157,23 +178,23 @@ adds `languages`, `default_language` and `installed_language` (`InstallPreview`,
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `play <app_id>` | `-p/--proton <runner>`, `-w/--windows`, `-n/--native-engine`, `-u/--umu`, `-x/--script`, `-X/--no-script`, `-s/--steam`, `-N/--no-update` (alias `--noupdate`) | `cmd_play` `src/app/commands/launch.rs:249` |
-| `stop [app_id]` | `--force` | `cmd_stop` `src/app/commands/launch.rs:591` |
-| `running` | | `cmd_running` `src/app/commands/launch.rs:570` |
+| `play <app_id>` | `-p/--proton <runner>`, `-w/--windows`, `-n/--native-engine`, `-u/--umu`, `--umu-run <PATH>`, `--umu-env KEY=VALUE`, `-x/--script`, `-X/--no-script`, `-s/--steam`, `-N/--no-update` (alias `--noupdate`) | `cmd_play` `src/app/commands/launch.rs:479` |
+| `stop [app_id]` | `--force` | `cmd_stop` `src/app/commands/launch.rs:917` |
+| `running` | | `cmd_running` `src/app/commands/launch.rs:895` |
 
 ### DLC enable/disable
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `enable <app_id>` | `--restart-steam` | `cmd_set_dlc(.., true, ..)` `src/app/commands/info.rs:17` |
+| `enable <app_id>` | `--restart-steam` | `cmd_set_dlc(.., true, ..)` `src/app/commands/info.rs:18` |
 | `disable <app_id>` | `--restart-steam` | `cmd_set_dlc(.., false, ..)` |
 
 ### Cloud saves (`CloudCommand` `src/app/cli/cloud.rs:10`)
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `cloud sync <app_id>` | `--up`, `--down`, `--path`, `--resolve cloud\|local` | `cmd_cloud_sync` `src/app/commands/cloud.rs:9` |
-| `cloud list <app_id>` | | `cmd_cloud_list` `src/app/commands/cloud.rs:247` |
+| `cloud sync <app_id>` | `--up`, `--down`, `--path`, `--resolve cloud\|local` | `cmd_cloud_sync` `src/app/commands/cloud.rs:10` |
+| `cloud list <app_id>` | | `cmd_cloud_list` `src/app/commands/cloud.rs:250` |
 
 ### Workshop (`WorkshopCommand` `src/app/cli/workshop.rs:8`)
 
@@ -207,14 +228,18 @@ login-free (call `aurelia::steam_client::market_*` directly).
 | Command | Key flags | Handler |
 |---|---|---|
 | `config show` | | `cmd_config_show` `src/app/commands/config.rs:10` |
-| `config protons` | | `cmd_config_protons` `src/app/commands/config.rs:504` |
+| `config protons` | | `cmd_config_protons` `src/app/commands/config.rs:644` |
 | `config presence [online\|offline]` | | `cmd_config_presence` `src/app/commands/config.rs:34` |
 | `config language [lang]` (alias `lang`) | | `cmd_config_language` `src/app/commands/config.rs:57` |
-| `config country [cc]` (alias `cc`) | | `cmd_config_country` `src/app/commands/config.rs:94` (v0.1.37-2) |
-| `config game <app_id>` | `--proton`, `--clear-proton`, `--platform`, `--native-engine`, `--no-native-engine`, `--launch-options`, `--no-launch-options`, `--cloud-sync auto\|on\|off`, `--prefix <DIR>`, `--no-prefix` | `cmd_config_game` `src/app/commands/config.rs:637` (flags in `GameConfigArgs`, `src/app/cli/config.rs:153`) |
-| `config download-limit [kbit\|off]` | | `cmd_config_download_limit` `src/app/commands/config.rs:427` |
-| `config anticheat-auto-install [on\|off]` | | `cmd_config_anticheat_auto_install` `src/app/commands/config.rs:386` |
-| `config cloud-sync [on\|off]` | | `cmd_config_cloud_sync` `src/app/commands/config.rs:353` |
+| `config country [cc]` (alias `cc`) | | `cmd_config_country` `src/app/commands/config.rs:126` (v0.1.37-2) |
+| `config game <app_id>` | `--proton`, `--clear-proton`, `--platform`, `--native-engine`, `--no-native-engine`, `--launch-options`, `--no-launch-options`, `--cloud-sync auto\|on\|off`, `--prefix <DIR>`, `--no-prefix`, `--linux-runtime auto\|none\|scout\|soldier\|sniper\|steamrt4` | `cmd_config_game` `src/app/commands/config.rs:777` (flags in `GameConfigArgs`, `src/app/cli/config.rs:186`) |
+| `config download-limit [kbit\|off]` | | `cmd_config_download_limit` `src/app/commands/config.rs:539` |
+| `config anticheat-auto-install [on\|off]` | | `cmd_config_anticheat_auto_install` `src/app/commands/config.rs:418` |
+| `config cloud-sync [on\|off]` | | `cmd_config_cloud_sync` `src/app/commands/config.rs:385` |
+| `config dlc-cache` | `--list <secs>`, `--owned <secs>` | `cmd_config_dlc_cache` `src/app/commands/config.rs:94` (v0.4.0) |
+| `config platform-switch-install [play\|switch]` | | `cmd_config_platform_switch_install` `src/app/commands/config.rs:554` (v0.4.0) |
+| `config linux-runtime [on\|off]` | | `cmd_config_linux_runtime` `src/app/commands/config.rs:476` (v0.4.1) |
+| `config linux-runtime-auto-install [on\|off]` | | `cmd_config_linux_runtime_auto_install` `src/app/commands/config.rs:498` (v0.4.1) |
 
 `config download-limit` sets `LauncherConfig.download_limit_kbit`, one cap for all game
 downloads together in kbit/s (8000 = 1 MB/s). `parse_download_limit` (`src/app/cli/args.rs`) accepts
@@ -233,6 +258,16 @@ it; `LauncherConfig::cloud_sync_enabled` resolves the two). `--prefix <DIR>` mak
 use `DIR` in place of its Steam compatdata folder (the Wine prefix is `DIR/pfx`), for
 launches and for `cloud sync`; a relative `DIR` is resolved against the client's working
 directory (`absolute_prefix_dir`). `--no-prefix` goes back to the compatdata folder.
+`--linux-runtime` (v0.4.1) stores `GameConfig.linux_runtime`: `auto` follows Steam's pick,
+`none` runs on the host, a named runtime forces that container (for Proton games only `none`
+changes anything, Proton picks its own runtime). With `config platform-switch-install switch`,
+a `--platform` change installs the pinned build right away (`install_pinned_now`,
+`src/app/commands/launch.rs:373`).
+
+`config dlc-cache` sets `dlc_list_cache_secs` / `dlc_owned_cache_secs` (0 to 30 days);
+`config platform-switch-install` sets `platform_switch_install`; `config linux-runtime` and
+`config linux-runtime-auto-install` set `linux_runtime` and `linux_runtime_auto_install`
+(see [02](Architecture-02-Config-and-Models)).
 
 ### Proton runtimes (`ProtonCommand` `src/app/cli/compat.rs:8`)
 
@@ -256,12 +291,12 @@ in `src/app/commands/plugins.rs`. They call into `aurelia::compat::luxtorpeda`
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `daemon` (bare) | `--socket` | becomes the server: `daemon::run_server` (intercepted in `async_main`, `src/app/run.rs:151`) |
-| `daemon stop [pid]` | | `cmd_daemon_stop` `src/app/commands/launch.rs:635` |
-| `daemon list` | | `cmd_daemon_list` `src/app/commands/launch.rs:663` |
-| `kill` | | `cmd_kill` `src/app/commands/launch.rs:615` |
+| `daemon` (bare) | `--socket` | becomes the server: `daemon::run_server` (intercepted in `async_main`, `src/app/run.rs:156`) |
+| `daemon stop [pid]` | | `cmd_daemon_stop` `src/app/commands/launch.rs:961` |
+| `daemon list` | | `cmd_daemon_list` `src/app/commands/launch.rs:989` |
+| `kill` | | `cmd_kill` `src/app/commands/launch.rs:941` |
 
-`DaemonCommand` enum: `src/app/cli/mod.rs:533`.
+`DaemonCommand` enum: `src/app/cli/mod.rs:570`.
 
 `kill` and `daemon list`/`stop` recognise a daemon process by parsing its argv with the
 same clap `Cli` (`is_daemon_argv`, `src/app/daemon/mod.rs`, passed to
@@ -292,15 +327,15 @@ main()  (src/main.rs:6)
    and exits 0. All other parse errors keep clap's default rendering/exit codes
    (`src/app/run.rs:124`).
 2. Init logging to **stderr** so stdout stays clean for `--json`
-   (`aurelia::logging::init_cli_logging(cli.verbose)`, `src/app/run.rs:147`; a bare
+   (`aurelia::logging::init_cli_logging(cli.verbose)`, `src/app/run.rs:152`; a bare
    `daemon` uses `init_daemon_logging`).
 3. **Daemon server interception**: a bare `daemon` (with `command: None`) becomes the
    shared-session server via `daemon::run_server().await` and never forwards
-   (`src/app/run.rs:151`).
+   (`src/app/run.rs:156`).
 4. **Thin-client forwarding**: unless the command `must_run_locally` (see below) or
    `AURELIA_NO_DAEMON` is set, the command is forwarded to a running daemon
    (auto-spawned if needed) so it runs against the single shared Steam session, via
-   `daemon::client::try_forward()` (`src/app/run.rs:174`). On a returned exit code the
+   `daemon::client::try_forward()` (`src/app/run.rs:179`). On a returned exit code the
    process exits directly (to avoid a stdin-forwarding hang).
 5. Otherwise run locally: `run_and_report(cli).await` then `std::process::exit(code)`.
 
@@ -312,10 +347,10 @@ caller's display env), `duplicates` (a local disk scan), `capabilities`, plus `k
 `daemon stop|list` (manage local OS processes and must never forward to a daemon they may
 terminate). `login --json`/`--health`/`--reconnect` still forward.
 
-**Dispatch.** `run(cli)` (`src/app/run.rs:314`) first calls
+**Dispatch.** `run(cli)` (`src/app/run.rs:326`) first calls
 `aurelia::core::config::ensure_config_dirs()`, then `absolutize_path_args(&mut cli.command)`
-(`src/app/run.rs:251`), which turns relative path arguments into absolute ones with
-`output::user_path`: `play --proton`/`--script`, `image -o`, `depots download -o`, the `library` of
+(`src/app/run.rs:259`), which turns relative path arguments into absolute ones with
+`output::user_path`: `play --proton`/`--script`/`--umu-run`, `image -o`, `depots download -o`, the `library` of
 `move`/`relink`/`import`, `install`/`downgrade --library`, `cloud sync --path`,
 `luxtorpeda path`/`umu path`, `config game --proton`/`--launch-script`/`--prefix` and
 `config steam-runtime-runner`. A `--proton` or runner value without a `/` or `\` is a
@@ -325,17 +360,20 @@ single big `match cli.command`
 maps every variant to its `cmd_*` handler, threading `json` through. Error/exit-code
 handling is centralized:
 
-- `run_and_report` (`src/app/run.rs:218`) → 0 on `Ok`. Otherwise it classifies the error
+- `run_and_report` (`src/app/run.rs:226`) → 0 on `Ok`. Otherwise it classifies the error
   chain with `core::error::classify` and prints it as a JSON line
   (`{"error", "type", "hint"?, "retry_after_seconds"?}`) or `Error: ...` (nothing more when
   the chain carries `core::error::Reported`, i.e. the command's own result line already
   said it), then returns `ErrorKind::exit_code()`: 75 for `rate_limited`, 77 for
-  `auth_required`, 80-87 for `LoginDenied`, `LoginExpired`, `Timeout`, `Cancelled`,
-  `InputClosed`, `DiskFull`, `Offline` and `SteamConfigMismatch` (87, new in v0.3.0), 1
-  otherwise (see [Exit codes](Usage-Exit-Codes-and-Logging)).
-- `run_argv(argv)` (`src/app/run.rs:194`) is the **daemon's** entry point for a forwarded
+  `auth_required`, 80-88 for `LoginDenied`, `LoginExpired`, `Timeout`, `Cancelled`,
+  `InputClosed`, `DiskFull`, `Offline`, `SteamConfigMismatch` (87, new in v0.3.0) and
+  `BuildNotInstalled` (88, new in v0.4.0: the platform build a launch needs is not
+  installed), 1 otherwise (see [Exit codes](Usage-Exit-Codes-and-Logging)).
+- `run_argv(argv)` (`src/app/run.rs:199`) is the **daemon's** entry point for a forwarded
   command. It re-parses argv and routes `--help`/`--version` to exit 0, parse errors
-  to exit 2.
+  to exit 2. Since v0.4.0 `--version` prints `core::version::DISPLAY`, the number and the
+  release codename without the program name (for example `0.4.1 Bell Gargoyle`), in both
+  `async_main` and `run_argv`.
 
 **Client / config / session construction** (helpers in `src/app/commands/common.rs`):
 
@@ -364,21 +402,22 @@ Defined under `src/app/` (clap types in `src/app/cli/`, line numbers within the 
 |---|---|---|
 | `Cli` | `src/app/cli/mod.rs:37` | Top-level clap parser that holds `command`, global `json`, `verbose` |
 | `Command` | `src/app/cli/mod.rs:52` | All top-level subcommands |
-| `DaemonCommand` / `LoginArgs` | `src/app/cli/mod.rs:533` / `545` | `daemon` subcommands, `login` flags |
-| `ConfigCommand` / `GameConfigArgs` | `src/app/cli/config.rs:10` / `153` | `config` subcommands, the grouped `config game` flags |
+| `DaemonCommand` / `LoginArgs` | `src/app/cli/mod.rs:570` / `582` | `daemon` subcommands, `login` flags |
+| `ConfigCommand` / `GameConfigArgs` | `src/app/cli/config.rs:10` / `186` | `config` subcommands, the grouped `config game` flags |
 | `ProtonCommand` / `LuxtorpedaCommand` | `src/app/cli/compat.rs:8` / `67` | Runtime and plugin subcommand enums (also `SteamRuntimeCommand`, `UmuCommand`, `ScriptsCommand`) |
 | `FriendsCommand` / `MarketCommand` / `ChatCommand` | `src/app/cli/social.rs:6` / `18` / `44` | Per-group subcommand enums |
 | `CloudCommand` / `WorkshopCommand` | `src/app/cli/cloud.rs:10` / `src/app/cli/workshop.rs:8` | Per-group subcommand enums |
-| `InstallArgs` / `InstallAction` | `src/app/cli/install.rs:10` / `41` | `install`'s positional-vs-subcommand args |
+| `InstallArgs` / `InstallAction` | `src/app/cli/install.rs:10` / `47` | `install`'s positional-vs-subcommand args |
 | `DepotsArgs` / `DepotsCommand` / `DepotManifestArgs` | `src/app/cli/depots.rs:8` / `16` / `46` | `depots`' positional-vs-subcommand args, `files`/`download`, the shared `--manifest`/`--branch` pair |
-| `PlatformArg` | `src/app/cli/args.rs:8` | `windows`/`linux`, with `impl From<PlatformArg> for DepotPlatform` (226) |
-| `CloudSyncArg` | `src/app/cli/args.rs:117` | `auto`/`on`/`off` for `config game --cloud-sync`; `as_override()` gives the stored `Option<bool>` |
-| `ChatPresenceArg` | `src/app/cli/args.rs:157` | maps to `aurelia::core::config::ChatPresence` |
-| `CloudResolve` | `src/app/cli/args.rs:173` | maps to `aurelia::library::cloud_sync::ConflictPolicy` |
-| `WorkshopSort` | `src/app/cli/args.rs:191` | maps to `EPublishedFileQueryType` via `query_type()` (207) |
-| `VoteArg` | `src/app/cli/args.rs:221` | thumbs up/down |
-| `InstallCommand` | `src/app/commands/install/run.rs:20` | `cmd_install`'s options (app id, platform, library, language, ...) |
-| `PlayRun` / `PlayTarget` / `PlayWait` | `src/app/commands/launch.rs:239` / `17` / `24` | `cmd_play`'s grouped flags: how to run, which build / Steam mode / launch option, shader and timeout waits |
+| `PlatformArg` | `src/app/cli/args.rs:8` | `windows`/`linux`, with `impl From<PlatformArg> for DepotPlatform` (293) |
+| `CloudSyncArg` | `src/app/cli/args.rs:184` | `auto`/`on`/`off` for `config game --cloud-sync`; `as_override()` gives the stored `Option<bool>` |
+| `ChatPresenceArg` | `src/app/cli/args.rs:224` | maps to `aurelia::core::config::ChatPresence` |
+| `CloudResolve` | `src/app/cli/args.rs:240` | maps to `aurelia::library::cloud_sync::ConflictPolicy` |
+| `WorkshopSort` | `src/app/cli/args.rs:258` | maps to `EPublishedFileQueryType` via `query_type()` (274) |
+| `VoteArg` | `src/app/cli/args.rs:288` | thumbs up/down |
+| `UnifyArg` / `PlatformSwitchInstallArg` / `LinuxRuntimeArg` | `src/app/cli/args.rs:15` / `94` / `130` | `move --unify`, `config platform-switch-install`, `config game --linux-runtime` (v0.4.0, v0.4.0, v0.4.1) |
+| `InstallCommand` | `src/app/commands/install/run.rs:34` | `cmd_install`'s options (app id, platform, library, language, ...) |
+| `PlayRun` / `PlayTarget` / `PlayWait` | `src/app/commands/launch.rs:341` / `18` / `25` | `cmd_play`'s grouped flags: how to run, which build / Steam mode / launch option, shader and timeout waits |
 | `InstallGuard` + `ACTIVE_INSTALLS`/`active_installs()` | `src/app/commands/common.rs:435` / `424` / `427` | Process-global registry of in-flight installs (`HashMap<u32, Arc<RwLock<DownloadState>>>`). RAII guard registers on start, removes on drop. Lets `install list`/`install stop` (served on other daemon connections) reach a running install's abort flag |
 | `LOGIN_TIMEOUT` | `src/app/commands/auth.rs:517` | 120 s bound per login attempt |
 | `BANNER` | `src/app/run.rs:10` | ASCII banner (`include_str!`) |
@@ -403,7 +442,7 @@ Which subsystem each command path reaches (file paths are repo-relative):
 | `depots files`/`depots download` | `SteamClient::depot_manifest_files` / `download_depot_file` (`src/steam_client/depot_files.rs`), `aurelia::library::depot_browser` |
 | `install`/`update`/`verify`/`set-language` | `SteamClient::install_game` (`src/steam_client/install.rs`) / `update_game` / `verify_game` (`src/steam_client/launch.rs`) / `set_game_language` (`src/steam_client/language.rs`), depot download driver, `DownloadState` registry |
 | `uninstall`/`move`/`relink`/`import` | `aurelia::library::relocate` (`src/library/relocate.rs`), `SteamClient` |
-| **`play`** | **`SteamClient::play_game`** (`src/steam_client/launch.rs:314`) → launch pipeline (§6) |
+| **`play`** | **`SteamClient::play_game`** (`src/steam_client/launch.rs:388`) → launch pipeline (§6) |
 | `stop`/`running` | `aurelia::compat::running` (`src/compat/running.rs`) |
 | `cloud …` | `aurelia::library::cloud_sync` (`src/library/cloud_sync/`), `SteamClient` |
 | `workshop …` | `SteamClient` workshop methods, depot browser |
@@ -419,7 +458,7 @@ Which subsystem each command path reaches (file paths are repo-relative):
 The daemon (`src/app/daemon/`) wraps almost everything: `restored_client` returns the
 shared client inside the daemon (`shared_restored_client`, `src/app/daemon/mod.rs:485`),
 and `try_forward` (`src/app/daemon/client.rs:27`) is the client side. `run_argv`
-(`src/app/run.rs:194`) is invoked server-side per forwarded command.
+(`src/app/run.rs:199`) is invoked server-side per forwarded command.
 
 ---
 
@@ -430,63 +469,71 @@ This is the section to plan **`umu-launcher`** integration against.
 ### Where launch is wired
 
 ```
-play <app_id> [--proton R] [--windows] [--native-engine] [--steam] [--no-update]
-  → cmd_play                          src/app/commands/launch.rs:249
+play <app_id> [--proton R] [--windows] [--native-engine] [--umu] [--steam] [--no-update]
+  → cmd_play                          src/app/commands/launch.rs:479
       → authed_client() / find_game()
       → require_licence(): owned list → Steam Family list → ownership ticket;
         none → TypedError access_denied, nothing updated or spawned
-                                             src/app/commands/common.rs:264 (called at launch.rs:364)
-      → (pre-launch update; mandatory for Family-Shared)   src/app/commands/launch.rs:403
-      → resolve runner selection (see below)               src/app/commands/launch.rs:478-497
+                                             src/app/commands/common.rs:264 (called at launch.rs:604)
+      → (pre-launch update; mandatory for Family-Shared)   src/app/commands/launch.rs:725
+      → resolve runner selection (see below)               src/app/commands/launch.rs:800-819
       → SteamClient::play_game(game, proton_path, user_config, launch_option,
                                on_target_resolved, LaunchFlags { force_windows,
                                force_native_engine, force_umu, steam_enabled, .. })
-                         src/app/commands/launch.rs:530 ; impl src/steam_client/launch.rs:314
+                         src/app/commands/launch.rs:853 ; impl src/steam_client/launch.rs:388
           → picks the LaunchInfo entry (prefers an installed Windows/Proton target
-            when a Proton runner is requested)              src/steam_client/launch.rs:369
-          → (optional Cloud sync-down)                      src/steam_client/launch.rs:464
+            when a Proton runner is requested)              src/steam_client/launch.rs:445
+          → (optional Cloud sync-down)                      src/steam_client/launch.rs:574
           → branch:
-              native_windows ⇒ spawn_windows_native(...)    src/steam_client/process.rs:467
-              else           ⇒ spawn_game_process(...)      src/steam_client/process.rs:546
+              native_windows ⇒ spawn_windows_native(...)    src/steam_client/process.rs:581
+              else           ⇒ spawn_game_process(...)      src/steam_client/process.rs:666
                                   → builds PipelineContext, runs
                                     LaunchPipeline::with_default_stages()
-                                                            src/steam_client/process.rs:566-590
+                                                            src/steam_client/process.rs:688-714
           → records the running game (src/compat/running.rs), waits for exit,
-            (optional Cloud sync-up)                        src/steam_client/launch.rs:555-591
+            (optional Cloud sync-up)                        src/steam_client/launch.rs:668-705
 ```
 
 The **staged pipeline** lives under `src/launch/` (`pipeline.rs`, `context.rs` +
 `stages/`: `resolve_game`, `resolve_profile`, `resolve_game_fixups`, `resolve_components`,
-`resolve_dll_providers`, `prepare_prefix`, `build_environment`, `build_command`,
-`precache_shaders`, `preflight`, `user_launch_options`, `apply_launch_script`,
-`spawn_process`, `finalize`). `spawn_game_process` is the single
+`linux_runtime` (two stages, since v0.4.1), `resolve_dll_providers`, `prepare_prefix`,
+`build_environment`, `build_command`, `precache_shaders`, `preflight`,
+`user_launch_options`, `apply_launch_script`, `spawn_process`, `finalize`). `spawn_game_process` is the single
 hand-off from the `SteamClient` facade into that pipeline
-(`src/steam_client/process.rs:546`). **A umu-launcher integration most naturally
+(`src/steam_client/process.rs:666`). **A umu-launcher integration most naturally
 plugs in either as a new runner branch in `play_game` or, preferably, inside the
 pipeline's command/spawn stages (`build_command` / `spawn_process`)**. The pipeline
 already receives `proton_path`, `force_native_engine`, `force_umu`, `steam_enabled`,
 `launch_info`, and `user_config` via `PipelineContext` (`src/launch/context.rs`, filled in
-at `src/steam_client/process.rs:566-578`).
+at `src/steam_client/process.rs:688-701`).
 
 > Note: `play_game` currently routes Proton launches through
 > `spawn_game_process` → the pipeline. There is also a legacy ad-hoc path,
-> `internal_legacy_launch_adhoc` (`src/steam_client/process.rs:598`), marked
+> `internal_legacy_launch_adhoc` (`src/steam_client/process.rs:722`), marked
 > for removal. Do **not** build on it.
 
 ### `play`'s flags and how they map to the launch call
 
-`Play` variant: `src/app/cli/mod.rs:229`. `cmd_play` signature: `src/app/commands/launch.rs:249`
+`Play` variant: `src/app/cli/mod.rs:229`. `cmd_play` signature: `src/app/commands/launch.rs:479`
 (the flags arrive grouped as `PlayRun`, `PlayTarget` and `PlayWait`).
 
 | Flag | Field | Behaviour |
 |---|---|---|
 | `-p/--proton <R>` | `proton` | Force a specific Proton/Wine runner (Linux only, implies Windows target). Highest precedence in runner resolution |
-| `-w/--windows` | `windows` | Run the Windows exe directly, **no** Proton/Wine layer. Rejected on Linux (`src/app/commands/launch.rs:300`) and always implied on Windows. If the spawn fails with `ERROR_ELEVATION_REQUIRED` (740), `spawn_windows_native` retries once through UAC (`ShellExecuteExW` with `runas`, `src/launch/game_process.rs`); the elevated game gets no `SteamAppId` or per-game env and relies on `steam_appid.txt` |
-| `-n/--native-engine` | `native_engine` | Route through the luxtorpeda native-engine plugin. **Linux-only** (rejected otherwise, `src/app/commands/launch.rs:276`). `conflicts_with` `--proton`/`--windows` (`src/app/cli/mod.rs:240`) |
+| `-w/--windows` | `windows` | Run the Windows exe directly, **no** Proton/Wine layer. Rejected on Linux (`src/app/commands/launch.rs:540`) and always implied on Windows. If the spawn fails with `ERROR_ELEVATION_REQUIRED` (740), `spawn_windows_native` retries once through UAC (`ShellExecuteExW` with `runas`, `src/launch/game_process.rs`); the elevated game gets no `SteamAppId` or per-game env and relies on `steam_appid.txt` |
+| `-n/--native-engine` | `native_engine` | Route through the luxtorpeda native-engine plugin. **Linux-only** (rejected otherwise, `src/app/commands/launch.rs:516`). `conflicts_with` `--proton`/`--windows` (`src/app/cli/mod.rs:240`) |
 | `-s/--steam` | `steam` | Bridge to the host Steam client (started silently if absent) so Steamworks online features work. **Forced on for Family-Shared games** and games whose licence couldn't be confirmed (`forced_steam_reason`, `src/steam_client/launch.rs`); `--json` then reports `steam_forced` |
-| `-N/--no-update` (alias `--noupdate`) | `no_update` | Skip the pre-launch update check. **Ignored for Family-Shared games** (update is mandatory, `src/app/commands/launch.rs:398`) |
+| `-N/--no-update` (alias `--noupdate`) | `no_update` | Skip the pre-launch update check. **Ignored for Family-Shared games** (update is mandatory, `src/app/commands/launch.rs:720`) |
+| `--umu-run <PATH>` / `--umu-env KEY=VALUE` | `umu_run` / `umu_env` | v0.4.1: run this launch through an existing umu-launcher (for example Heroic's `umu_run.py`; a file or a directory holding `umu-run`) and pass umu variables, repeatable, which override Aurelia's own `GAMEID`/`PROTONPATH`. Both imply `--umu` and travel as `PipelineContext.umu_request` (`compat::umu::UmuRequest`). See [17](Architecture-17-umu-Runner) |
 
-### Runner / Proton resolution order (`cmd_play`, `src/app/commands/launch.rs:478-497`)
+On macOS (v0.4.0) a Windows build runs only through the in-Wine Steam runtime:
+`mac_steam_mode` (`src/app/commands/launch.rs:35`) turns a missing `--steam-mode` into
+`runtime` and refuses `host`/`none`, and `ensure_master_steam_runtime` (`:47`) fails early
+when no `config steam-runtime-runner` is set or the Windows Steam runtime isn't installed.
+A native macOS build runs directly (`NativeRunner`, an `.app` bundle through its
+`CFBundleExecutable`).
+
+### Runner / Proton resolution order (`cmd_play`, `src/app/commands/launch.rs:800-819`)
 
 1. `force_windows = windows || cfg!(windows)` → native, no Proton.
 2. Proton path resolution (`proton_path`, passed to `play_game`):
@@ -499,20 +546,27 @@ at `src/steam_client/process.rs:566-578`).
 
 Inside `play_game`, if the chosen `LaunchInfo.target == WindowsProton` and no path was
 supplied, it falls back to `launcher_config.proton_version`
-(`src/steam_client/launch.rs:416-425`).
+(`src/steam_client/launch.rs:499-508`).
 
 ### Per-game launch config (`config game`, also feeds launch)
 
-`cmd_config_game` (`src/app/commands/config.rs:637`) persists, per app id, into
+`cmd_config_game` (`src/app/commands/config.rs:777`) persists, per app id, into
 `LauncherConfig.game_configs` (`aurelia::core::config`):
 
 - `--proton <name>` / `--clear-proton` → `forced_proton_version` (consumed at
-  `src/app/commands/launch.rs:483`).
-- `--platform windows|linux` → `platform_preference` (consumed at `src/app/commands/launch.rs:488`).
+  `src/app/commands/launch.rs:805`).
+- `--platform windows|linux` → `platform_preference` (consumed at `src/app/commands/launch.rs:810`).
+  Since v0.4.0 `play` enforces it on Linux (`pinned_platform`, `ensure_pinned_build`,
+  `src/app/commands/launch.rs:353`, `:409`): a build Steam swapped for the other platform is
+  installed again before the launch (announced as a `platform_install` event in `--json`;
+  not with `--no-update`), and a missing build fails instead of falling back to the other
+  platform. `play --platform` overrides it for one launch.
+- `--linux-runtime auto|none|scout|soldier|sniper|steamrt4` → `linux_runtime` (read by the
+  Steam Linux Runtime stages, `src/launch/stages/linux_runtime.rs`).
 - `--native-engine` / `--no-native-engine` → `GameRunner::Luxtorpeda` vs
-  `GameRunner::Auto` (`src/app/commands/config.rs:746-748`).
+  `GameRunner::Auto` (`src/app/commands/config.rs:887-889`).
 - `--cloud-sync auto|on|off` → `cloud_sync` (read by `LauncherConfig::cloud_sync_enabled`
-  in `play_game`, `src/steam_client/launch.rs:431`).
+  in `play_game`, `src/steam_client/launch.rs:538`).
 - `--prefix <DIR>` / `--no-prefix` → `prefix_dir` (read by `LauncherConfig::prefix_dir` in
   `core::paths::wineprefix_for_game` and `game_compat_data_dir`, `src/core/paths.rs`).
 
@@ -526,14 +580,14 @@ and a persistent toggle on `config game`, plus a `GameRunner` variant in
 
 - **Pre-launch update**: `cmd_play` runs `check_for_updates` + `update_game` before
   launching (mandatory for Family-Shared, best-effort otherwise) at
-  `src/app/commands/launch.rs:403`.
+  `src/app/commands/launch.rs:725`.
 - **Cloud sync** wraps the spawn inside `play_game`
-  (`src/steam_client/launch.rs:464` down, `:591` up), unless cloud sync is switched off
+  (`src/steam_client/launch.rs:574` down, `:705` up), unless cloud sync is switched off
   globally (`config cloud-sync off`) or for the game (`config game --cloud-sync off`).
 - **Running registry**: `aurelia::compat::running::record_launch` / `clear`
-  (`src/steam_client/launch.rs:561,582`) is what `aurelia stop`/`running`
-  (`cmd_stop` `src/app/commands/launch.rs:591`, `cmd_running` 570) read. The per-game Wine prefix
+  (`src/steam_client/launch.rs:674,695`) is what `aurelia stop`/`running`
+  (`cmd_stop` `src/app/commands/launch.rs:917`, `cmd_running` 895) read. The per-game Wine prefix
   recorded there (a `compatdata` prefix or a custom `--prefix` one, never the shared master
   prefix) bounds what `stop` may kill.
 - **Steam-running prerequisite**: `crate::core::steam_host::ensure_steam_running()` is invoked on
-  Linux when Steam integration is enabled (`src/steam_client/launch.rs:355`).
+  Linux when Steam integration is enabled (`src/steam_client/launch.rs:431`).

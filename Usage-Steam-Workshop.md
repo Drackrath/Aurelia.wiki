@@ -48,7 +48,7 @@ aurelia workshop browse <APP_ID> [-s <TEXT>] [--sort <ORDER>] [--count <N>] [--c
 | `-c, --cursor <C>` | Pagination cursor. Pass a previous page's `next_cursor`. `*` is the first page (default). |
 | `-t, --tag <TAG>` | Restrict to items carrying this tag (repeatable, all must match). |
 
-The text view is an `ID / SIZE / TITLE` table, followed by the match total and, when more
+The text view is an `Id / Size / Title` table, followed by the match total and, when more
 results remain, the `--cursor` value to pass for the next page. The `--json` output is
 `{ "app_id", "total", "next_cursor", "items": [ <item object>... ] }`, where each item has
 the same shape as [`workshop info`](#workshop-info). Paging is **cursor-based**: start at
@@ -93,7 +93,7 @@ then resolved to metadata).
 aurelia workshop list <APP_ID> [--json]
 ```
 
-The text view is an `ID / SIZE / TITLE` table. `--json` emits the same array of item objects
+The text view is an `Id / Size / Title` table. `--json` emits the same array of item objects
 as [`workshop info`](#workshop-info).
 
 ```bash
@@ -182,7 +182,7 @@ update state are **best-effort**: they need the network, and are omitted/blank w
 aurelia workshop status <APP_ID> [--json]
 ```
 
-The text view is an `ID / INSTALLED / SUBSCRIBED / UPDATE / TITLE` table over the union of
+The text view is an `Id / Installed / Subscribed / Update / Title` table over the union of
 installed and subscribed items. The `--json` output is `{ "app_id", "items": [{ "id",
 "title", "installed", "subscribed", "update_available" }] }`.
 

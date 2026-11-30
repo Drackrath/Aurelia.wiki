@@ -8,7 +8,11 @@ previously-resolved program and its arguments to it as `"$@"`, so a script that 
 `exec "$@"` is a transparent passthrough, while a custom one can prepend `gamemoderun`,
 `mangohud` / `gamescope` or launch its own way. This works uniformly for native, Proton
 (WineTkg), luxtorpeda and umu launches, because it rewrites the final launch command just
-before spawning.
+before spawning. That command already includes Steam-style
+[launch options](Usage-Launching#launch-options) and, for a game in a
+[Steam Linux Runtime container](Usage-Launching#steam-linux-runtime), the container's entry
+point (`…/SteamLinuxRuntime_sniper/_v2-entry-point --verb=waitforexitandrun -- …`), so the
+script itself runs on the host.
 
 **Script directory.** Scripts live in `AURELIA_SCRIPT_DIR` if that env var is set, otherwise
 `~/.config/Aurelia/scripts`. A game's auto-detected script is `<script_dir>/<appid>.sh` on
@@ -22,7 +26,7 @@ unix (`<appid>.bat` on Windows). `aurelia scripts new` sets the unix executable 
 | `AURELIA_APP_ID` | the Steam app id |
 | `AURELIA_APP_NAME` | the game's display name |
 | `AURELIA_GAME_DIR` | the game's install directory (when known) |
-| `AURELIA_LAUNCH_PROGRAM` | the resolved program that would have run |
+| `AURELIA_LAUNCH_PROGRAM` | the resolved program that would have run (the container's entry point when the game runs in one) |
 | `AURELIA_LAUNCH_ARGS` | its arguments, space-joined |
 
 **Resolution precedence** (first match wins, and `play --no-script` bypasses all):

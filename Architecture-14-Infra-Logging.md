@@ -349,10 +349,10 @@ For the Wine-TkG runner:
 - `launch` reads that env var and redirects the child's **stderr to that file**
   (`File::create` → `cmd.stderr(log_file)`, falling back to `relay::child_stdio()`
   if the file can't be created), while **stdout goes through
-  `relay::child_stdio()`** (`src/launch/runners/wine_tkg/mod.rs:234-246`). Wine/DXVK/VKD3D
+  `relay::child_stdio()`** (`src/launch/runners/wine_tkg/mod.rs:230-242`). Wine/DXVK/VKD3D
   diagnostics go to stderr, so the renderer evidence the pipeline needs lands in
   that file.
-- Other runners differ: `src/launch/runners/luxtorpeda.rs:119-120` sends both streams through
+- Other runners differ: `src/launch/runners/luxtorpeda.rs:117-118` sends both streams through
   `relay::child_stdio()` (no file capture).
 
 **Where the bytes are read.** `scan_logs_for_graphics_evidence`

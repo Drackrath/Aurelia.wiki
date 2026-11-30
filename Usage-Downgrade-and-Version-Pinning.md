@@ -27,7 +27,7 @@ aurelia manifests 1245620
 aurelia manifests 1245620 --depot 1245621
 ```
 
-Text output is a `DEPOT · BRANCH · MANIFEST_ID · SIZE · NAME` table followed by the SteamDB
+Text output is a `Depot · Branch · ManifestId · Size · Name` table followed by the SteamDB
 manifest-history link for each depot (`https://steamdb.info/depot/<depot_id>/manifests/`),
 where older manifest ids can be found.
 

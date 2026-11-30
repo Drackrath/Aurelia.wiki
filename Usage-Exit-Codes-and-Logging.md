@@ -20,6 +20,7 @@ branches on get their own exit code, so it can react without parsing messages:
 | `85` | `disk_full`: no space or quota left on the target drive. |
 | `86` | `offline`: no network route or DNS, or Steam is unreachable and Aurelia fell back to its cached library. |
 | `87` | `steam_config_mismatch`: `update` found nothing newer, but Steam wants a different depot set for the game (another language or compatibility tool). See [`update`](Usage-Installation-and-Maintenance#update). |
+| `88` | `build_not_installed`: the platform build a launch asked for (`play --platform`, or the one `config game --platform` pins) is not installed. See [Per-game platform](Usage-Launching#per-game-platform). |
 | `1` | Any other failure. |
 
 `aurelia capabilities` lists every error type with its exit code and hint, see
@@ -64,6 +65,8 @@ streams such as `install`):
 | `input_closed` | A `--json` driver closed stdin while Aurelia waited on it. | keep stdin open while a --json command waits |
 | `disk_full` | The OS reported no space or quota left (`ENOSPC`, `EDQUOT`, Windows `ERROR_DISK_FULL`), or `install`'s free-space check failed. | free space on the target drive or pick another `--library` |
 | `offline` | No network route or DNS (network unreachable, host unreachable, DNS lookup failed), or Steam is unreachable and only cached data is available. A refused connection or a timeout stays `network_timeout`. | no network connection; reconnect and retry |
+| `steam_config_mismatch` | `update` found the installed depots current, but Steam wants a different depot set. | Steam wants a different platform or language depot set; check the game's language and compatibility tool in Steam (`aurelia proton mappings` lists dangling tools) |
+| `build_not_installed` | The platform build a launch needs is not installed. | install that platform's build with `aurelia install <app> --platform <platform>` |
 | `unknown` | Anything not classified above. | |
 
 Commands that end with a `{"event":"result",…}` line (`install`, `workshop install`, the QR

@@ -163,18 +163,18 @@ conversation any non-self message is from the friend.
 ### Interactive live session
 
 The interactive `aurelia chat open <steamid>` flow is driven from
-`cmd_chat_open` in `src/app/commands/social.rs:305`, not from `chat.rs` itself. It:
+`cmd_chat_open` in `src/app/commands/social.rs:310`, not from `chat.rs` itself. It:
 
 1. announces presence so Steam delivers incoming messages
    (`announce_configured_presence`; skipped while the host Steam client runs, in
    which case a non-JSON session prints a note that names, status and incoming
    messages may be missing),
 2. builds the `ChatClient` via `chat_client()` and calls `chat.listen()` for the
-   live event stream (`src/app/commands/social.rs:318-319`),
+   live event stream (`src/app/commands/social.rs:323-324`),
 3. `select!`s between incoming `ChatEvent`s (rendered by `render_chat_event`,
-   `src/app/commands/social.rs:229`) and lines read with `output::read_line_opt()`
+   `src/app/commands/social.rs:234`) and lines read with `output::read_line_opt()`
    (the shared stdin reader, which inside the daemon reads the forwarding client's
-   stdin), which are sent via `send_chat_message` (`src/app/commands/social.rs:346`).
+   stdin), which are sent via `send_chat_message` (`src/app/commands/social.rs:351`).
 
 The session ends on stdin EOF or when the notification stream closes. It runs
 naturally over the daemon's shared, already-online connection.
@@ -247,15 +247,15 @@ startup.
 | `announce_configured_presence()` | `:280` | Returns without announcing while the host Steam client runs (`host_steam_owns_presence`). Otherwise reads `LauncherConfig::chat_presence`, falls back to **invisible (7)** if config can't be read |
 | `host_steam_owns_presence()` | `:204` | `crate::core::steam_host::is_steam_running()`. A desktop Steam client on the same account would be signed out of Friends & Chat by Aurelia's announcement, so Aurelia stays unannounced |
 
-The configured presence comes from `ChatPresence` in `src/core/config.rs:102`:
+The configured presence comes from `ChatPresence` in `src/core/config.rs:110`:
 
-| Variant | `persona_state()` (`src/core/config.rs:110`) |
+| Variant | `persona_state()` (`src/core/config.rs:118`) |
 | --- | --- |
 | `Offline` (**default**) | `7` (invisible) |
 | `Online` | `1` |
 
 `ChatPresence` derives `Default` → `Offline`, and `LauncherConfig.chat_presence`
-is `#[serde(default)]` (`src/core/config.rs:124`), so an unset config yields invisible.
+is `#[serde(default)]` (`src/core/config.rs:143`), so an unset config yields invisible.
 The standalone `collect_friends`/`cmd_chat_open` call `announce_configured_presence`
 directly. Under the daemon, `shared_roster` calls `announce_and_await_names`
 (`src/app/daemon/mod.rs:371`): it announces, and on the session's first announcement waits
@@ -274,9 +274,9 @@ names, status and incoming chat may be missing. `cmd_friends` (non-JSON) and
 | Caller | Calls | Where |
 | --- | --- | --- |
 | `src/app/daemon/mod.rs` | `run_friends_watcher(roster)`, `announce_configured_presence` (in `announce_and_await_names`) | `:352`, `:375`. The daemon owns the shared `Arc<StdRwLock<Roster>>` (`:170`, `:257`) and imports `Friend`, `Roster`, `SteamClient` (`:30`) |
-| `src/app/commands/social.rs` `cmd_chat_open` | `chat_client()`, `chat.listen()`, `send_chat_message`, `announce_configured_presence`, `host_steam_owns_presence` | `src/app/commands/social.rs:305` |
-| `src/app/commands/social.rs` | `send_chat_message`, `recent_chat_messages` | `src/app/commands/social.rs:176`, `:210` |
-| `src/app/commands/social.rs` `cmd_friends` | `shared_roster` (daemon) or `collect_friends`, `host_steam_owns_presence` | `src/app/commands/social.rs:19` |
+| `src/app/commands/social.rs` `cmd_chat_open` | `chat_client()`, `chat.listen()`, `send_chat_message`, `announce_configured_presence`, `host_steam_owns_presence` | `src/app/commands/social.rs:310` |
+| `src/app/commands/social.rs` | `send_chat_message`, `recent_chat_messages` | `src/app/commands/social.rs:181`, `:215` |
+| `src/app/commands/social.rs` `cmd_friends` | `shared_roster` (daemon) or `collect_friends`, `host_steam_owns_presence` | `src/app/commands/social.rs:20` |
 | `friends.rs::announce_configured_presence` | `host_steam_owns_presence` → `crate::core::steam_host::is_steam_running`, then `crate::core::config::load_launcher_config` → `ChatPresence::persona_state` | `src/steam_client/friends.rs:280`, `src/core/config.rs` |
 | `market.rs::web_session` | `WebSession::new` | `src/steam_client/market.rs:133` → `src/web/web_session.rs:32` |
 | `web_session.rs` consumers (market/inventory/wallet in `market.rs`) | `WebSession::get_text` | `src/web/web_session.rs:69` |

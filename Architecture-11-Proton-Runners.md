@@ -24,11 +24,12 @@ These two concerns live in distinct places:
 | --- | --- | --- |
 | Runtime download manager + on-disk discovery | `crate::compat::proton` | `src/compat/proton.rs` |
 | Proton anti-cheat runtimes (EAC, BattlEye) | `crate::compat::anticheat` | `src/compat/anticheat.rs`, `src/steam_client/anticheat.rs` |
-| Steam's own compat-tool mappings (`proton mappings`) | `crate::compat::mapping` | `src/compat/mapping.rs` |
+| Steam's own compat-tool mappings (`proton mappings`, Steam Play tool edits) | `crate::compat::mapping` | `src/compat/mapping.rs` |
+| Steam Linux Runtime containers (picks, location, wrapping) | `crate::launch::linux_runtime` | `src/launch/linux_runtime.rs`, `src/launch/stages/linux_runtime.rs`, `src/steam_client/linux_runtime.rs` |
 | The Runner abstraction (interface) | `crate::launch::runners::runner` | `src/launch/runners/runner.rs` |
 | Proton/Wine runner implementation | `crate::launch::runners::wine_tkg` | `src/launch/runners/wine_tkg/mod.rs`, `prefix.rs`, `env.rs`, `steam_mode.rs` |
 | Native-engine runner implementation | `crate::launch::runners::luxtorpeda` | `src/launch/runners/luxtorpeda.rs` |
-| Native-Linux runner (trivial) | `crate::launch::stages::resolve_components` | `src/launch/stages/resolve_components.rs:14` |
+| Native Linux / macOS runner | `crate::launch::stages::resolve_components` | `src/launch/stages/resolve_components.rs:14` |
 | Shared command/env/path helpers | `crate::core::{runner, components, dll_overrides, dll_symlinks, paths, steam_host}` | `src/core/runner.rs`, `src/core/components.rs`, `src/core/dll_overrides.rs`, `src/core/dll_symlinks.rs`, `src/core/paths.rs`, `src/core/steam_host.rs` |
 
 `crate::launch::runners` re-exports the runner items (`src/launch/runners/mod.rs`), so
@@ -214,24 +215,34 @@ Steam keeps its own per-game tool choice in `config/config.vdf` under
 key a tool declares in its `compatibilitytool.vdf`), not its folder, so replacing or
 removing a custom tool can leave a mapping that names nothing. Steam then has no Proton
 for that game and may flag it "Update Required" on every start. `src/compat/mapping.rs`
-(84bf8c7) finds those entries. It only reads Steam's files and never changes them.
+(84bf8c7) finds those entries. Since v0.4.0 it can also add and remove one app's entry,
+for the dual-platform install fix in [04](Architecture-04-Steam-Content-Install), and since
+v0.4.1 the Steam Linux Runtime pick reads the user's mappings through it (§2.11).
 
-- `mappings_from_config(raw)` (`:66`): the `(app id, tool)` pairs, sorted. App id `0`
+- `mappings_from_config(raw)` (`:69`): the `(app id, tool)` pairs, sorted. App id `0`
   is Steam's default for all other titles. Entries with an empty name are skipped.
-- `compat_tool_dirs(steam_root)` (`:109`): the folders Steam scans for custom tools:
+- `compat_tool_dirs(steam_root)` (`:112`): the folders Steam scans for custom tools:
   `<root>/compatibilitytools.d`, `/usr/share/steam/compatibilitytools.d`,
   `/usr/local/share/steam/compatibilitytools.d` and every path in
   `STEAM_EXTRA_COMPAT_TOOLS_PATHS`.
-- `installed_tools(steam_root)` (`:122`): `(name, folder)` for every tool name declared
-  by a `compatibilitytool.vdf` in those folders (`declared_tool_names`, `:55`).
-- `is_valve_tool(name)` (`:40`): names starting with `proton_` and the Steam Linux
-  Runtime names (`VALVE_RUNTIMES`, `:23`) need no files on disk and always count as
+- `installed_tools(steam_root)` (`:125`): `(name, folder)` for every tool name declared
+  by a `compatibilitytool.vdf` in those folders (`declared_tool_names`, `:58`).
+- `is_valve_tool(name)` (`:43`): names starting with `proton_` and the Steam Linux
+  Runtime names (`VALVE_RUNTIMES`, `:26`) need no files on disk and always count as
   known.
-- `classify` (`:94`) / `steam_tool_mappings(steam_root)` (`:154`): one `ToolMapping
-  { app_id, tool, known }` (`:13`) per entry. `known` is false for a dangling mapping.
-- `suggest_tool(tools)` (`:164`): the installed tool with the highest version numbers
+- `classify` (`:97`) / `steam_tool_mappings(steam_root)` (`:157`): one `ToolMapping
+  { app_id, tool, known }` (`:16`) per entry. `known` is false for a dangling mapping.
+- `suggest_tool(tools)` (`:167`): the installed tool with the highest version numbers
   in its name, skipping names or folders that contain `latest` (those are replaced on
   update and would dangle again). Falls back to `proton_experimental`.
+- Edits (v0.4.0, Steam must be stopped): `add_app_mapping` / `remove_app_mapping`
+  (`:263`, `:356`) splice one entry into or out of the `CompatToolMapping` block of the
+  `config.vdf` text, found with the span-keeping lexer `crate::core::vdf_text`, and keep
+  every other byte; `ensure_app_mapping` / `remove_app_mapping_file` (`:331`, `:400`) apply
+  them to `<steam root>/config/config.vdf` after copying it to `config.vdf.aurelia-backup`,
+  through `write_atomic`. `runs_windows_builds` (`:448`) says whether a tool runs Windows
+  builds (the `from_oslist` of its `compatibilitytool.vdf`, `declared_tool_platforms`, else a
+  `proton` name that is not a Steam Linux Runtime).
 
 `aurelia proton mappings` (`ProtonCommand::Mappings` in `src/app/cli/compat.rs`,
 `cmd_proton_mappings` in `src/app/commands/runtimes.rs`) prints one row per mapping
@@ -240,6 +251,60 @@ for that game and may flag it "Update Required" on every start. `src/compat/mapp
 Steam installation it fails with "no Steam installation found". The full text listing
 of `aurelia proton list` ends with a warning on stderr when any mapping is dangling
 (`warn_dangling_mappings`).
+
+### 2.11 Steam Linux Runtime containers (v0.4.1)
+
+Steam runs native games and Proton inside a Steam Linux Runtime container
+(pressure-vessel). Since v0.4.1 Aurelia does too, on Linux, with `LauncherConfig.linux_runtime`
+on (the default). The model is in `src/launch/linux_runtime.rs`:
+
+- `Runtime` (`:15`): `Scout` (1.0, app 1070560, `SteamLinuxRuntime`), `Soldier` (2.0,
+  1391110, `SteamLinuxRuntime_soldier`), `Sniper` (3.0, 1628350,
+  `SteamLinuxRuntime_sniper`), `Steamrt4` (4.0, 4183110, `SteamLinuxRuntime_4`). Scout runs
+  on top of soldier (`requires`), so it needs both installed.
+- `pick_from_tool` (`:131`) maps a Steam tool name or alias (`native`, `scout`, `soldier`,
+  `sniper`, `steamrt4`, `SteamLinuxRuntime_*`, …) to a container, and the legacy runtime
+  names to `Pick::Host`.
+- `RuntimeChoice` (`:148`) is the per-game setting (`GameConfig.linux_runtime`, set with
+  `config game --linux-runtime`): `Auto`, `None` or a fixed runtime.
+- **Native games**: `native_pick` (`:285`) takes the fixed choice, else Steam's own pick
+  (`steam_native_pick`, `:189`): the user's `CompatToolMapping` (`config/config.vdf`, read
+  with `compat::mapping::mappings_from_config`), then the SteamPlay manifest app 891390's
+  `extended/app_mappings`, then the game's own appinfo `config/app_mappings` (both from
+  `appcache/appinfo.vdf`, `steam_mappings_from_appinfo`, `:234`; Linux entries only), else
+  scout. Off Linux, or with `linux_runtime` off and no fixed choice, the game runs on the host.
+- **Proton**: `proton_runtime` (`:297`) reads `require_tool_appid` from the build's
+  `toolmanifest.vdf` (sniper for current Proton, soldier for older builds). Only a game
+  choice of `none` (or `linux_runtime` off) turns it off; Proton picks its own runtime.
+- `locate` / `locate_all` (`:305`, `:338`) find a runtime in any library (its appmanifest's
+  `installdir`, else the default folder, usable when the entry file exists) and the runtimes
+  it chains to, giving a `Located` (`_v2-entry-point`, scout's
+  `scout-on-soldier-entry-point-v2`, the tool dirs).
+- `wrap` (`:370`) rewrites a `CommandSpec` like Steam: `<_v2-entry-point>
+  --verb=waitforexitandrun -- [<scout entry> --] <program> <args…>`, and adds
+  `STEAM_COMPAT_APP_ID`, `STEAM_COMPAT_TOOL_PATHS`, `STEAM_COMPAT_LIBRARY_PATHS`,
+  `STEAM_COMPAT_INSTALL_PATH` and `STEAM_COMPAT_CLIENT_INSTALL_PATH` unless already set.
+
+Three places use it:
+
+1. **Before the launch**, `play_game` asks `needed_runtime` (`src/steam_client/linux_runtime.rs:22`)
+   which runtime the launch will need and `ensure_linux_runtime` (`:65`) installs what is
+   missing through `install_tool_app` (15-minute cap, `RuntimeEvent`s for the caller), when
+   `linux_runtime_auto_install` is on. umu, luxtorpeda, a per-game runner other than `Auto`,
+   a native Windows launch and the in-Wine Steam runtime need none. See
+   [05](Architecture-05-Steam-Library-Launch).
+2. **`ResolveLinuxRuntimeStage`** (`src/launch/stages/linux_runtime.rs`) picks a native
+   game's runtime and finds it; a missing explicitly chosen runtime fails the launch, a
+   missing automatic one only warns.
+3. **`ApplyLinuxRuntimeStage`** wraps the finished command: the native game's runtime, or for
+   a `proton` program the one its `toolmanifest.vdf` requires (Proton's dir added to
+   `STEAM_COMPAT_TOOL_PATHS`, `run` turned into `waitforexitandrun`). It skips umu and
+   luxtorpeda launches and the in-Wine Steam runtime, which needs the master prefix. See
+   [09](Architecture-09-Launch-Pipeline) §3.4a and §3.10a.
+
+`play` and `config game` report the runtime in use (`runtime_reporter` in
+`src/app/commands/launch.rs`, `config game` output). `aurelia install <runtime app id>`
+installs one by hand.
 
 ---
 
@@ -255,29 +320,33 @@ The read-only input every runner receives. Fields:
 | Field | Type | Purpose |
 | --- | --- | --- |
 | `app` | `LibraryGame` | The game (`app_id`, `install_path`, etc.). |
-| `launch_info` | `LaunchInfo` | The chosen launch option: `executable`, `arguments`, `workingdir`, `target` (`WindowsProton` / `NativeLinux`). |
+| `launch_info` | `LaunchInfo` | The chosen launch option: `executable`, `arguments`, `workingdir`, `target` (`WindowsProton` / `NativeLinux` / `NativeMacos`). |
 | `launcher_config` | `LauncherConfig` | Global config: `steam_library_path`, `proton_version`, `steam_prefix_mode`, `use_shared_compat_data`, `game_configs` (forced Proton, runner pin, custom `prefix_dir`), … |
 | `user_config` | `Option<UserAppConfig>` | Per-game overrides (graphics layers, env vars, launch options, Steam runtime policy, forced proton). |
 | `proton_path` | `Option<String>` | The selected runtime **name or path** (passed to `resolve_runner`). |
 | `steam_enabled` | `bool` | Run with **real** Steam integration vs the standalone trap. |
 | `use_umu` / `umu_run` | `bool` / `Option<PathBuf>` | Set by `ResolveComponentsStage` when the umu-launcher plugin wraps the launch: `WineTkgRunner` then spawns `umu_run` instead of `proton run`. |
+| `umu_env` | `Vec<(String, String)>` | `play --umu-env` variables, applied over Aurelia's own umu variables (v0.4.1). |
+| `linux_runtime` | `Option<Located>` | The native game's Steam Linux Runtime container, if any (v0.4.1). |
 | `target_architecture` | `ExecutableArchitecture` | x86 / x86_64. |
 | `dll_resolutions` | `Vec<DllResolution>` | Pre-resolved DLL provider choices (DXVK/VKD3D/NVAPI). |
 | `game_fixups` | `GameFixups` | Per-game env / DLL-override fixups (registry entries plus anti-cheat runtime paths, [§2.9](#29-anti-cheat-runtimes-linux)). User settings win over them. |
-| `verification_ptr` | `*mut LaunchVerification` | **HACK** raw pointer the runner writes diagnostics into. `LaunchContext` carries hand-written `unsafe impl Send/Sync` (`runner.rs:31`) because of this. `with_verification(f)` (`:36`) does the null check before deref. |
+| `verification_ptr` | `*mut LaunchVerification` | **HACK** raw pointer the runner writes diagnostics into. `LaunchContext` carries hand-written `unsafe impl Send/Sync` (`runner.rs:35`) because of this. `with_verification(f)` (`:40`) does the null check before deref. |
 
-Two shared helpers sit next to it: `LaunchContext::game_paths()` (`:44`) returns
-`(install_dir, executable, working_dir)` (backslashes → slashes, a relative exe
-resolved against the install dir, working dir = VDF `workingdir` → exe parent →
-install dir), and `insert_fake_steam_trap(env)` (`:75`) points
-`STEAM_COMPAT_CLIENT_INSTALL_PATH` at the fake steam trap.
+Two shared helpers sit next to it: `LaunchContext::install_dir()` (`:48`) returns the
+install dir (a `GameData` error when the game has none); since v0.4.0 the runners take the
+executable, arguments and working dir from `launch_info.command(install_dir)`
+(`LaunchInfo::command`, `src/steam_client/types.rs:58`: every path install-relative, working
+dir = VDF `workingdir`, else the install dir), replacing the former `game_paths`. And
+`insert_fake_steam_trap(env)` (`:64`) points `STEAM_COMPAT_CLIENT_INSTALL_PATH` at the fake
+steam trap.
 
-### 3.2 `CommandSpec` (`src/launch/runners/runner.rs:97`)
+### 3.2 `CommandSpec` (`src/launch/runners/runner.rs:86`)
 
 What a runner produces: `program: PathBuf`, `args: Vec<String>`,
 `cwd: Option<PathBuf>`, `env: HashMap<String, String>`. `Default`-derived.
 
-### 3.3 Trait methods (`src/launch/runners/runner.rs:105`)
+### 3.3 Trait methods (`src/launch/runners/runner.rs:94`)
 
 | Method | Signature (abridged) | Contract |
 | --- | --- | --- |
@@ -293,16 +362,16 @@ Errors are `crate::launch::error::LaunchError` with a `LaunchErrorKind`
 
 ### 3.4 How a runner is selected & driven
 
-`ResolveComponentsStage` (`src/launch/stages/resolve_components.rs:241`) picks the
+`ResolveComponentsStage` (`src/launch/stages/resolve_components.rs:381`) picks the
 runner and stores it as `ctx.runner: Option<Box<dyn Runner>>`
-(`src/launch/context.rs:111`):
+(`src/launch/context.rs:117`):
 
 - Linux + game pinned/forced to Luxtorpeda → `LuxtorpedaRunner`.
 - Linux + umu wanted (`wants_umu`): resolves `umu-run` through
   `crate::compat::umu::ensure_installed` and sets `ctx.use_umu` / `ctx.umu_run`. The
   runner is still chosen by the next rule. `--umu` on another OS is a `Validation`
   error.
-- Otherwise by `launch_info.target`: `NativeLinux` → `NativeRunner`,
+- Otherwise by `launch_info.target`: `NativeLinux` and `NativeMacos` → `NativeRunner`,
   `WindowsProton` → `WineTkgRunner`.
 
 The pipeline then calls `prepare_prefix` → `build_command` → `launch` in order.
@@ -344,17 +413,17 @@ running** is bridged opportunistically.
 
 The per-game policy is the only per-game switch. A `user_apps.json` written by v0.2
 that still has `use_steam_runtime` keys is converted once when it is loaded
-(`convert_use_steam_runtime` / `fold_use_steam_runtime`, `src/core/config.rs:880`,
-`:897`, 7293793): the key is removed, `use_steam_runtime: true` on a missing or `Auto`
+(`convert_use_steam_runtime` / `fold_use_steam_runtime`, `src/core/config.rs:1075`,
+`:1092`, 7293793): the key is removed, `use_steam_runtime: true` on a missing or `Auto`
 policy becomes `steam_runtime_policy: "Enabled"`, and the file is written back.
 
 ### 4.1 Resolving the runtime
 
 Three private helpers establish which runtime to use:
 
-- `forced_proton(ctx)` (`mod.rs:296`): per-game `forced_proton_version` from
+- `forced_proton(ctx)` (`mod.rs:292`): per-game `forced_proton_version` from
   `game_configs`.
-- `resolve_proton_required(ctx)` (`mod.rs:307`): forced version, else
+- `resolve_proton_required(ctx)` (`mod.rs:303`): forced version, else
   `ctx.proton_path`, else **error** (`Environment`: "proton path is required").
 - The resolved name is fed to `crate::core::runner::resolve_runner(name, library_root)`
   (`src/core/runner.rs:62`). An absolute or existing path is used as is. Otherwise
@@ -381,35 +450,37 @@ Three private helpers establish which runtime to use:
      appended `run` arg** (`proton run <exe>`).
    - If named `wine`/`wine64` → `Command::new(wine)` (no wrapper).
 3. `program`/`args` are copied out of the base command into the `CommandSpec`.
-4. `ctx.game_paths()` (`runner.rs:44`) yields `(install_dir, executable,
-   game_working_dir)`. The executable (backslashes → slashes, relative resolved
-   against install_dir) is pushed as the next arg, and `cwd` = working dir
-   (`workingdir` → exe parent → install_dir).
-5. `launch_info.arguments` is split on whitespace and appended. The user's
+4. `ctx.launch_info.command(ctx.install_dir()?)` (`src/launch/runners/runner.rs:48`, `LaunchInfo::command`)
+   yields the executable, arguments and working dir. The executable is pushed as the next
+   arg, and `cwd` = the working dir (`workingdir`, else install_dir).
+5. The entry's arguments (split on whitespace) are appended. The user's
    `launch_options` are not added here: the `UserLaunchOptions` stage applies them to
    the finished spec ([09 §3.11](Architecture-09-Launch-Pipeline)).
-6. `spec.env = self.build_env(ctx).await?`. With umu, `GAMEID` (the app id) and
-   `PROTONPATH` (`derive_runner_root` of the resolved runtime) are added.
+6. `spec.env = self.build_env(ctx).await?`. With umu, `GAMEID` (`umu-<appid>` since
+   v0.4.1) and `PROTONPATH` (`derive_runner_root` of the resolved runtime) are added, then
+   the `play --umu-env` variables over them.
 
 ### 4.3 `prepare_prefix`: prefix + the Steam bridge
 
 `prepare_prefix` (`prefix.rs:13`):
 
 1. Computes the **effective game prefix** via `effective_game_prefix(ctx)`
-   (`mod.rs:266`), which passes the per-game config and the game's `install_path` to
+   (`mod.rs:262`), which passes the per-game config and the game's `install_path` to
    `crate::core::paths::wineprefix_for_game` (`src/core/paths.rs:59`). That returns
    either a **per-game** `<game library>/steamapps/compatdata/<appid>/pfx` or the
    shared master prefix, depending on `SteamPrefixMode` / `use_shared_compat_data`.
    A **custom prefix** comes first: when the game's `GameConfig` has a `prefix_dir`
    (`aurelia config game <id> --prefix <DIR>`, `LauncherConfig::prefix_dir`,
-   `src/core/config.rs:230`), the prefix is `DIR/pfx` whatever the mode, and `DIR` is
+   `src/core/config.rs:272`), the prefix is `DIR/pfx` whatever the mode, and `DIR` is
    used in place of the compatdata dir (`game_compat_data_dir`, `src/core/paths.rs:99`).
    Details in [09 §3.6.1](Architecture-09-Launch-Pipeline).
-   The game library comes from `game_library_root` (`src/core/paths.rs:125`): the
+   The game library comes from `game_library_root` (`src/core/paths.rs:170`): the
    library the install path sits in when its `steamapps` holds the game's
    appmanifest, else the first library (configured one first, then Steam roots and
    their `libraryfolders.vdf` entries) that has the appmanifest, else the configured
-   library.
+   library. Since v0.4.0 the prefix itself goes through `game_prefix_library`
+   (`src/core/paths.rs:144`): when that library can't hold symlinks (exFAT, FAT) and the
+   configured one can, compatdata lives in the configured library.
 2. Creates the prefix dir **and** the compatdata dir (`SteamLayout`'s
    `compat_data_path`). The latter is required because Proton's `setup_prefix` opens
    `$STEAM_COMPAT_DATA_PATH/pfx.lock` with `O_CREAT` and aborts with ENOENT if the
@@ -443,7 +514,7 @@ Three private helpers establish which runtime to use:
      waits at `debug`), not stdout.
 4. Writes `steam_appid.txt` (the app id) into the game working dir only if none
    exists, so a game's shipped file is kept (`prefix.rs:61`, via
-   `crate::core::fsutil::ensure_steam_appid_logged`, `src/core/fsutil.rs:56`). The
+   `crate::core::fsutil::ensure_steam_appid_logged`, `src/core/fsutil.rs:108`). The
    file is created with `create_new`, a failed write removes the partial file, and
    any error is logged as a warning instead of failing the launch.
 
@@ -460,7 +531,7 @@ Three private helpers establish which runtime to use:
 | `SteamAppId` / `SteamGameId` | app id |
 | `STEAM_COMPAT_APP_ID` | app id |
 | `WINEPREFIX` | effective game prefix |
-| `STEAM_COMPAT_DATA_PATH` | `<game library>/steamapps/compatdata/<appid>` (`SteamLayout::derive` → `game_library_root` → `game_compat_data_path`, `mod.rs:276`), or, in `InWineRuntime` + `Shared` mode, the master prefix's parent when the master prefix is a Proton-style `<dir>/pfx`. With a custom prefix it is the game's `prefix_dir` |
+| `STEAM_COMPAT_DATA_PATH` | `<game library>/steamapps/compatdata/<appid>` (`SteamLayout::derive` → `game_library_root` → `game_compat_data_path`, `mod.rs:272`), or, in `InWineRuntime` + `Shared` mode, the master prefix's parent when the master prefix is a Proton-style `<dir>/pfx`. With a custom prefix it is the game's `prefix_dir` |
 | `SteamUser` | session steam id (if logged in) |
 | `SteamAppUser` | session account name (if logged in) |
 
@@ -469,7 +540,7 @@ Three private helpers establish which runtime to use:
 `expose_steam_client` (`env.rs:405`), one branch per `SteamMode`:
 
 - `HostBridge` → expose the **host's real Steam** dir
-  (`crate::core::steam_host::host_steam_client_path`, `src/core/steam_host.rs:37`, called at
+  (`crate::core::steam_host::host_steam_client_path`, `src/core/steam_host.rs:38`, called at
   `env.rs:440`) so Proton's `lsteamclient` bridges to the running client (Steamworks
   online, Family Sharing). The root is `detect_steam_path()` (the Steam root with
   the newest sign-in), and on non-Windows hosts it only counts if a real Steam client
@@ -478,8 +549,8 @@ Three private helpers establish which runtime to use:
   leftover data dir. If it vanished mid-launch, falls back to the trap.
 - `InWineRuntime` → the in-prefix Steam dir (the master Steam dir in `Shared` mode,
   `<prefix>/drive_c/Program Files (x86)/Steam` in `PerGame` mode), else the trap.
-- `Standalone` → the **fake steam trap** (`insert_fake_steam_trap`, `runner.rs:75`,
-  over `crate::core::steam_host::setup_fake_steam_trap`, `src/core/steam_host.rs:6`): a
+- `Standalone` → the **fake steam trap** (`insert_fake_steam_trap`, `runner.rs:64`,
+  over `crate::core::steam_host::setup_fake_steam_trap`, `src/core/steam_host.rs:7`): a
   `<config>/fake_env` dir containing dummy `steam`/`steam.sh` scripts
   (`#!/bin/sh\nexit 0`). This satisfies Proton's "is Steam installed" check so a
   game runs **without any Steam client**. If `--steam` was asked for, a warning
@@ -533,7 +604,7 @@ Each branch records its source (`real_host`/`real`/`fake_trap`) into
 
 ### 4.5 `launch`
 
-`WineTkgRunner::launch` (`mod.rs:224`).
+`WineTkgRunner::launch` (`mod.rs:220`).
 
 Builds a `std::process::Command`, applies args/cwd/env, redirects `stderr` to
 the `WINE_LOG_OUTPUT` file (else `relay::child_stdio()`), sets `stdout` to
@@ -551,18 +622,14 @@ download, its own prefix/compat data, and its own engine-picker UI.
 
 | Method | Behaviour |
 | --- | --- |
-| `prepare_prefix` (`:26`) | `crate::compat::luxtorpeda::ensure_installed(custom_path)` (download on first use), then create `steamapps/compatdata/<appid>` in the game's own library (`compat_data_path`, `:148` → `crate::core::paths::game_compat_data_dir`). |
+| `prepare_prefix` (`:26`) | `crate::compat::luxtorpeda::ensure_installed(custom_path)` (download on first use), then create `steamapps/compatdata/<appid>` in the game's own library (`compat_data_path`, `:146` → `crate::core::paths::game_compat_data_dir`). |
 | `build_env` (`:50`) | `SteamAppId`/`SteamGameId`/`STEAM_COMPAT_APP_ID`, `STEAM_COMPAT_DATA_PATH`, and **reuses the same fake steam trap** (`insert_fake_steam_trap`) for `STEAM_COMPAT_CLIENT_INSTALL_PATH`. Passes `DISPLAY`/`WAYLAND_DISPLAY`/`XDG_RUNTIME_DIR`. User env wins. |
 | `build_command` (`:83`) | `ensure_installed` → entry binary, invoked Steam-compat-tool style: `luxtorpeda run <game.exe> [args]` (user launch options are applied later by the `UserLaunchOptions` stage). `cwd` = game working dir. |
-| `launch` (`:112`) | Plain spawn, stdout/stderr through `relay::child_stdio()`, child wrapped with `relay::attach`. |
+| `launch` (`:110`) | Plain spawn, stdout/stderr through `relay::child_stdio()`, child wrapped with `relay::attach`. |
 
-After `build_command`, `ApplyLinuxRuntimeStage` (`src/launch/stages/linux_runtime.rs`) reads
-`require_tool_appid` from luxtorpeda's `toolmanifest.vdf` (sniper since the Codeberg
-releases), wraps the command in that runtime's `_v2-entry-point`, adds the luxtorpeda root to
-`STEAM_COMPAT_TOOL_PATHS` and turns the `run` verb into `waitforexitandrun`, like Steam. The
-pre-launch install (`needed_runtime` in `src/steam_client/linux_runtime.rs`) fetches the
-plugin and the runtime first. The native-game runtime pick (`ResolveLinuxRuntimeStage`) still
-skips luxtorpeda launches.
+Luxtorpeda launches are never put in a Steam Linux Runtime container: both runtime stages
+skip a runner named `Luxtorpeda`, and the pre-launch install counts luxtorpeda as bringing its
+own setup (`own_container`, see [§2.11](#211-steam-linux-runtime-containers-v041)).
 
 Key contrast with `WineTkgRunner`: **no `WINEPREFIX`, no `WINE*` vars, no DLL
 override logic, no Steam bridge**: luxtorpeda handles all of that internally.
@@ -578,23 +645,23 @@ valid `CommandSpec`.
 | `wine_tkg/mod.rs:126` (also `env.rs:65`, `:367`, `prefix.rs:502`) | `crate::core::runner::resolve_runner` (`src/core/runner.rs:62`) | runtime name → on-disk path. Searches the same dirs `proton.rs` installs into, across all Steam libraries. |
 | `proton.rs:193` (`list_installed`) / `src/core/runner.rs:117` (`resolve_runner_opt_in`) | `crate::core::runner::runner_library_roots` (`src/core/runner.rs:85`) | every Steam library to scan for runtimes, configured one first. |
 | `wine_tkg/mod.rs:177` (game), `prefix.rs:509` (background Steam) | `crate::core::runner::build_runner_command` (`src/core/runner.rs:7`) | path → base `Command` (`proton run` vs wine). |
-| `wine_tkg/mod.rs:267` (`effective_game_prefix`) | `crate::core::paths::wineprefix_for_game` (`src/core/paths.rs:59`) | resolve custom vs per-game vs shared prefix. |
-| `wine_tkg/mod.rs:76` (`SteamLayout::derive`) / `luxtorpeda.rs:149` | `crate::core::paths::game_library_root` / `game_compat_data_dir` (`src/core/paths.rs:125`, `:99`) | compatdata in the game's own library. `game_compat_data_dir` warns when an older prefix still sits in the configured library. |
-| `wine_tkg/mod.rs:59` (`SteamLayout::derive`), `src/core/paths.rs:66`, `:104` | `LauncherConfig::prefix_dir` (`src/core/config.rs:230`) | per-game custom prefix dir in place of compatdata. |
+| `wine_tkg/mod.rs:263` (`effective_game_prefix`) | `crate::core::paths::wineprefix_for_game` (`src/core/paths.rs:59`) | resolve custom vs per-game vs shared prefix. |
+| `wine_tkg/mod.rs:76` (`SteamLayout::derive`) / `luxtorpeda.rs:147` | `crate::core::paths::game_prefix_library` / `game_compat_data_dir` (`src/core/paths.rs:144`, `:99`) | compatdata in the game's own library, or the configured one when the game's library can't hold symlinks (v0.4.0). `game_compat_data_dir` warns when an older prefix still sits in the configured library. |
+| `wine_tkg/mod.rs:59` (`SteamLayout::derive`), `src/core/paths.rs:66`, `:104` | `LauncherConfig::prefix_dir` (`src/core/config.rs:272`) | per-game custom prefix dir in place of compatdata. |
 | `wine_tkg/env.rs` (`wine_dll_overrides`, `apply_env_overrides`) | `merge_dll_overrides`, `fill_dll_overrides`, `dll_override_mode`, `dll_override_names` (`src/core/dll_overrides.rs:55`, `:92`, `:31`, `:46`) | name-aware `WINEDLLOVERRIDES` edits. |
-| `wine_tkg/env.rs` / `luxtorpeda.rs` | `crate::launch::runners::insert_fake_steam_trap` (`runner.rs:75`) → `crate::core::steam_host::setup_fake_steam_trap` (`src/core/steam_host.rs:6`) | standalone `STEAM_COMPAT_CLIENT_INSTALL_PATH`. |
-| `wine_tkg/env.rs:440`, `steam_mode.rs:67` | `crate::core::steam_host::host_steam_client_path` (`src/core/steam_host.rs:37`) | real client path for `HostBridge`, and the "host Steam installed" test in `resolve_steam_mode_for`. |
+| `wine_tkg/env.rs` / `luxtorpeda.rs` | `crate::launch::runners::insert_fake_steam_trap` (`runner.rs:64`) → `crate::core::steam_host::setup_fake_steam_trap` (`src/core/steam_host.rs:7`) | standalone `STEAM_COMPAT_CLIENT_INSTALL_PATH`. |
+| `wine_tkg/env.rs:440`, `steam_mode.rs:67` | `crate::core::steam_host::host_steam_client_path` (`src/core/steam_host.rs:38`) | real client path for `HostBridge`, and the "host Steam installed" test in `resolve_steam_mode_for`. |
 | `wine_tkg/env.rs:216` | `crate::core::dll_overrides::build_dll_overrides` (`src/core/dll_overrides.rs:125`) | `WINEDLLOVERRIDES`. |
-| `wine_tkg/env.rs:66`, `:368` | `crate::core::components::detect_runner_components` / `crate::core::runner::derive_runner_root` (`src/core/components.rs:40`, `src/core/runner.rs:498`) | find bundled DXVK/VKD3D/NVAPI inside the runtime. |
+| `wine_tkg/env.rs:66`, `:368` | `crate::core::components::detect_runner_components` / `crate::core::runner::derive_runner_root` (`src/core/components.rs:40`, `src/core/runner.rs:497`) | find bundled DXVK/VKD3D/NVAPI inside the runtime. |
 | `src/core/runner.rs:131` | `crate::compat::proton::compat_tools_dir` (`src/compat/proton.rs:178`) | `resolve_runner` searches `compatibilitytools.d`. |
 | `resolve_game_fixups.rs:58` | `crate::compat::anticheat::{detect, installed_runtimes, runtime_env}` | anti-cheat runtime env for Proton launches. |
-| `resolve_components.rs:294` | `WineTkgRunner` / `LuxtorpedaRunner` / `NativeRunner` | runner selection → `ctx.runner: Box<dyn Runner>`. |
+| `resolve_components.rs:437` | `WineTkgRunner` / `LuxtorpedaRunner` / `NativeRunner` | runner selection → `ctx.runner: Box<dyn Runner>`. |
 | `src/app/commands/runtimes.rs` (`cmd_proton_mappings`, `warn_dangling_mappings`) | `crate::compat::mapping::{steam_tool_mappings, installed_tools, suggest_tool}` | dangling Steam compat-tool mappings ([§2.10](#210-steams-compat-tool-mappings-proton-mappings)). |
-| `src/steam_client/process.rs:202` (`SteamClient::stop_game`) | `crate::compat::proc_admin::kill_process_tree` (`src/compat/proc_admin.rs:70`) | `aurelia stop`: end the recorded runner process and its children. |
+| `src/steam_client/process.rs:224` (`SteamClient::stop_game`) | `crate::compat::proc_admin::kill_process_tree` (`src/compat/proc_admin.rs:70`) | `aurelia stop`: end the recorded runner process and its children. |
 
 `kill_process_tree(pid, force)` lives in the library next to the other process helpers
 (3015465). On Unix it collects the pid and its live descendants from the `PPid:` lines in
-`/proc/<pid>/status` (`process_tree_pids`, `:107`), then sends `SIGKILL` with `force`, or
+`/proc/<pid>/status` (`process_tree_pids`, `:162`), then sends `SIGKILL` with `force`, or
 `SIGTERM`, a 500 ms wait and `SIGKILL` without it. On Windows it runs
 `taskkill /PID <pid> /T` (plus `/F` with `force`). `stop_game` only calls it when the
 `RunningGame` record still owns its pid, after the per-game prefix sweep and the
@@ -676,7 +743,7 @@ impl Runner for UmuRunner {
 ```
 
 Register it in `ResolveComponentsStage`
-(`src/launch/stages/resolve_components.rs:241`), e.g. a new
+(`src/launch/stages/resolve_components.rs:381`), e.g. a new
 `GameRunner::Umu` variant routed before/instead of `WineTkgRunner`, mirroring
 the existing Luxtorpeda branch.
 
@@ -684,12 +751,12 @@ the existing Luxtorpeda branch.
 
 **Reuse from `wine_tkg/` / `src/core/`:**
 
-- `resolve_proton_required` + `forced_proton` (`wine_tkg/mod.rs:307`, `:296`) and
+- `resolve_proton_required` + `forced_proton` (`wine_tkg/mod.rs:303`, `:292`) and
   `resolve_runner` → feed `PROTONPATH` (the **runner root** via
   `derive_runner_root`, since umu wants the Proton dir, not the `proton`
   script).
 - `effective_game_prefix` / `wineprefix_for_game` → `WINEPREFIX`.
-- `LaunchContext::game_paths` (`runner.rs:44`) → exe + cwd.
+- `LaunchInfo::command` under `LaunchContext::install_dir` (`runner.rs:48`) → exe + cwd.
 - The Steam-identity env block (`SteamAppId`, `STEAM_COMPAT_APP_ID`,
   `STEAM_COMPAT_DATA_PATH`).
 - `STEAM_COMPAT_CLIENT_INSTALL_PATH` logic: real host (`steam_enabled`) vs

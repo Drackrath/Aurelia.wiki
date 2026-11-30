@@ -13,8 +13,9 @@ This guide is the exact, tested setup. For the command reference, see the
 > bridges to your host Steam client and needs none of the setup below. The in-Wine
 > runtime is for machines **without** a host Steam client.
 
-> **Linux hosts only.** On Windows, Aurelia uses your installed Steam client instead; the
-> `steam-runtime install|repair|login` commands refuse there.
+> **Linux and macOS hosts.** On Windows, Aurelia uses your installed Steam client instead;
+> the `steam-runtime install|repair|login` commands refuse there. On macOS the runtime is
+> also how Windows builds run at all, see [On macOS](#on-macos).
 
 ---
 
@@ -40,14 +41,35 @@ aurelia config steam-runtime-policy on        # global default …
 aurelia play <WINDOWS_APPID>
 ```
 
-Steps 1–3 are one-time. After that, launching is just step 5. The in-Wine Steam keeps
+Steps 1–3 are one-time. Check the result with `aurelia steam-runtime status`: `Saved login:
+yes` means the prefix remembers your account, `Logged in: yes` that the client is running
+and signed in right now. After that, launching is just step 5. The in-Wine Steam keeps
 its own login in the master prefix and is started silently in the background for each
 launch that needs it (re-run `steam-runtime login` if that session ever expires). In
 [headless mode](Headless-Steam-Setup) it signs in with your Aurelia login instead.
 
+### On macOS
+
+There is no Proton on macOS, so step 1 differs: point the runner at a macOS Wine build (for
+example from Game Porting Toolkit, CrossOver or Wine Staging) by path, then continue with
+step 2.
+
+```bash
+aurelia config steam-runtime-runner /path/to/wine/bin/wine64   # a wine binary, or a folder with bin/wine64
+aurelia steam-runtime install
+aurelia steam-runtime login
+aurelia play <WINDOWS_APPID>      # Windows builds always go through the in-Wine Steam here
+```
+
+Step 4 isn't needed on macOS: every Windows build is handed to the in-Wine Steam
+(`steam.exe -applaunch`), and `--steam-mode host`/`none` are refused. Native macOS builds
+run directly and never use the runtime.
+
 ---
 
 ## What the machine actually needs
+
+On Linux:
 
 1. **Working Vulkan.** The whole thing hinges on it: Steam's CEF UI (the login window
    and client) renders through DXVK → Vulkan. Confirm with:
@@ -79,8 +101,8 @@ Everything else that used to break the in-Wine Steam is handled automatically no
 
 ## Caveats that will bite people
 
-- **Native-Linux games never use the in-Wine runtime.** The policy has no effect on
-  them. They run natively regardless. Test the runtime with a **Windows-only** title.
+- **Native Linux and macOS games never use the in-Wine runtime.** The policy has no effect
+  on them. They run natively regardless. Test the runtime with a **Windows-only** title.
 - The account you sign the in-Wine Steam into must **own / have access** to the game,
   or the DRM handshake fails.
 - First `install`/`login` **self-updates Steam** and takes a couple of minutes, which is normal.
@@ -163,7 +185,7 @@ tail -n 20 "$SL/connection_log.txt"                   # is it reaching Steam?
 ### Useful commands
 
 ```bash
-aurelia steam-runtime status                  # resolved prefix, steam.exe present, runner
+aurelia steam-runtime status                  # prefix, steam.exe, running, logged in, saved login, runner
 aurelia steam-runtime stop                    # kill the in-Wine Steam session
 aurelia steam-runtime login                   # re-open to sign in / switch accounts
 aurelia steam-runtime uninstall               # remove the master prefix entirely

@@ -20,19 +20,21 @@ end).
 | --- | --- | --- |
 | Runner helpers | `src/core/runner.rs` | Runner command building, runtime name/path resolution, runner classification, Steam-runtime wine resolution, Proton root derivation |
 | Path helpers | `src/core/paths.rs` | Path-safety checks, prefix resolution (custom, per-game, master), game library / compatdata lookup, case-insensitive path resolution |
-| Filesystem helpers | `src/core/fsutil.rs` | `dir_size`, `steam_appid.txt` writing, recursive directory copy |
+| Filesystem helpers | `src/core/fsutil.rs` | `dir_size`, free space and symlink support of a folder, `steam_appid.txt` writing, recursive directory copy |
 | Time helpers | `src/core/time.rs` | Unix-time reads, the blocking `wait_until` poll, `unix_to_ymd` |
 | Graphics components | `src/core/components.rs` | DXVK / VKD3D / NVAPI detection and version parsing |
 | DLL overrides | `src/core/dll_overrides.rs` | `WINEDLLOVERRIDES` building and name-aware merging |
 | DLL symlinks | `src/core/dll_symlinks.rs` | Symlink deploy/cleanup of provider DLLs in a prefix |
-| Host Steam | `src/core/steam_host.rs` | Host Steam detection/start, fake Steam trap, master-Steam-prefix layout |
+| Host Steam | `src/core/steam_host.rs` | Host Steam detection/start (Linux, macOS), logon checks, Steam's exit cloud sync, fake Steam trap, master-Steam-prefix layout |
+| Release version | `src/core/version.rs` | `NUMBER`, `CODENAME`, `DISPLAY` (v0.4.0) |
+| VDF text lexer | `src/core/vdf_text.rs` | `vdf_tokens`: quoted strings and braces with byte offsets, for in-place VDF edits (v0.4.0) |
 | System info | `src/core/sysinfo.rs` | GPU listing, PE architecture sniffing |
 | Luxtorpeda plugin manager | `src/compat/luxtorpeda.rs` (+ `src/compat/plugin.rs`) | Download-on-demand native-engine plugin (enable/install/path/status/uninstall) |
 | Depot browser | `src/library/depot_browser.rs` (+ `src/steam_client/depot_files.rs`) | Walk a manifest's file tree, download a single file from a depot (`depots files` / `depots download`) |
 | Steam URLs | `src/app/steam_urls.rs` | CDN artwork + storefront URL builders baked into `--json` output |
 | Running-game tracking | `src/compat/running.rs` | Cross-process record of games Aurelia launched (`running` / `stop`) |
 | Process admin | `src/compat/proc_admin.rs` | Enumerate/kill `aurelia` processes (`kill`, `daemon stop|list`), kill a process tree (`stop`) |
-| Output routing | `src/app/output.rs` | `cli_*` macros + stdin routing for standalone vs daemon, client-`cwd` path resolution |
+| Output routing | `src/app/output.rs` (+ `src/app/output/table.rs`) | `cli_*` macros + stdin routing for standalone vs daemon, client-`cwd` path resolution, terminal width; `Table`, the one CLI table renderer (v0.4.0) |
 | Atomic writes | `src/core/atomic.rs` | Crash-safe temp-file-and-rename replacement for config/state files and Steam manifests |
 | Secrets | `src/core/secret.rs` | `Secret`: redacted, zeroized wrapper for tokens and the login password |
 
@@ -57,23 +59,27 @@ groups below matter most for launching.
 | Runner command building | `build_runner_command` | `src/core/runner.rs:7` |
 | Runtime name/path resolution | `resolve_runner`, `resolve_runner_opt`, `resolve_runner_opt_in`, `runner_library_roots`, `normalize_runner_name` | `src/core/runner.rs:62`, `:80`, `:106`, `:85`, `:47` |
 | Runner classification | `RunnerKind`, `classify_runner`, `proton_bundled_bare_wine` | `src/core/runner.rs:185`, `:205`, `:236` |
-| Proton root derivation | `derive_runner_root` | `src/core/runner.rs:498` |
+| Proton root derivation | `derive_runner_root` | `src/core/runner.rs:497` |
 | Graphics component detection | `detect_runner_components`, `detect_dxvk`, `detect_vkd3d_proton`, `detect_vkd3d`, `detect_nvapi` | `src/core/components.rs:40`, `:53`, `:99`, `:161`, `:131` |
 | Version parsing | `parse_short_version`, `extract_version_from_dll` | `src/core/components.rs:361`, `:420` |
 | DLL overrides | `DllOverrideInputs`, `build_dll_overrides` | `src/core/dll_overrides.rs:113`, `:125` |
 | DLL override merging | `normalize_dll_name`, `dll_override_mode`, `dll_override_names`, `merge_dll_overrides`, `fill_dll_overrides`, `dll_override_entries` | `src/core/dll_overrides.rs:4`, `:31`, `:46`, `:55`, `:92`, `:103` |
 | DLL symlink deploy/cleanup | `deploy_dll_symlinks`, `deploy_one_dll_symlink`, `cleanup_dll_symlinks`, `find_sibling_dll` | `src/core/dll_symlinks.rs:49`, `:12`, `:147`, `:121` |
 | Prefix resolution | `steam_wineprefix_for_game`, `wineprefix_for_game` | `src/core/paths.rs:50`, `:59` |
-| Master Steam prefix | `get_master_steam_config`, `resolve_master_wineprefix`, `find_steam_exe_in_prefix` | `src/core/steam_host.rs:376`, `:433`, `:401` |
-| Game library / compatdata | `game_library_root`, `library_from_install_path`, `game_library_root_in`, `game_compat_data_dir`, `compat_data_dir`, `proton_compat_prefix`, `game_save_prefix` | `src/core/paths.rs:125`, `:142`, `:161`, `:99`, `:187`, `:90`, `:212` |
-| STEAM_COMPAT / Steam-client helpers | `host_steam_client_path`, `is_steam_running`, `ensure_steam_running`, `setup_fake_steam_trap` | `src/core/steam_host.rs:37`, `:108`, `:170`, `:6` |
-| Host Steam start/stop | `steam_client_installed`, `find_on_path`, `steam_flatpak_app_dirs`, `steam_root_kind`, `steam_launcher`, `start_steam_detached` | `src/core/steam_host.rs:90`, `:66`, `:55`, `:201`, `:220`, `:263` |
+| Master Steam prefix | `get_master_steam_config`, `resolve_master_wineprefix`, `find_steam_exe_in_prefix` | `src/core/steam_host.rs:680`, `:737`, `:705` |
+| Game library / compatdata | `game_library_root`, `library_from_install_path`, `game_library_root_in`, `game_compat_data_dir`, `compat_data_dir`, `proton_compat_prefix`, `game_save_prefix` | `src/core/paths.rs:170`, `:187`, `:206`, `:99`, `:232`, `:90`, `:257` |
+| Prefix library (v0.4.0) | `library_supports_symlinks`, `prefix_library_root`, `game_prefix_library` | `src/core/paths.rs:126`, `:131`, `:144` |
+| STEAM_COMPAT / Steam-client helpers | `host_steam_client_path`, `is_steam_running` (Linux; macOS `:164`), `ensure_steam_running`, `setup_fake_steam_trap` | `src/core/steam_host.rs:38`, `:109`, `:206`, `:7` |
+| Host Steam logon (Linux, macOS) | `steam_is_logged_on`, `wait_for_steam_logged_on`, `master_steam_is_logged_on`, `master_steam_has_saved_login` | `src/core/steam_host.rs:394`, `:412`, `:437`, `:458` |
+| Steam's exit cloud sync (v0.4.0) | `SteamExitSync::before_launch` / `wait` | `src/core/steam_host.rs:479` |
+| Host Steam start/stop | `steam_client_installed`, `find_on_path`, `steam_flatpak_app_dirs`, `steam_root_kind`, `steam_launcher`, `start_steam_detached` | `src/core/steam_host.rs:91`, `:67`, `:56`, `:237`, `:256`, `:299` |
 | Time | `since_unix_epoch`, `now_unix`, `unix_secs`, `wait_until`, `unix_to_ymd` | `src/core/time.rs:6`, `:11`, `:16`, `:23`, `:42` |
-| `steam_appid.txt` | `ensure_steam_appid`, `ensure_steam_appid_logged` | `src/core/fsutil.rs:21`, `:56` |
+| `steam_appid.txt` | `ensure_steam_appid`, `ensure_steam_appid_logged` | `src/core/fsutil.rs:73`, `:108` |
 | Path safety | `is_safe_dir_name`, `safe_relative_path`, `resolves_within` | `src/core/paths.rs:8`, `:19`, `:36` |
-| Case-insensitive lookup | `resolve_path_ignore_case` | `src/core/paths.rs:230` |
+| Case-insensitive lookup | `resolve_path_ignore_case` | `src/core/paths.rs:275` |
 | GPU detection | `list_available_gpus` | `src/core/sysinfo.rs:13` |
-| Misc | `dir_size`, `copy_dir_all`, `detect_exe_architecture` | `src/core/fsutil.rs:10`, `:64`, `src/core/sysinfo.rs:80` |
+| Free space, symlinks (v0.4.0) | `available_space`, `supports_symlinks` | `src/core/fsutil.rs:10`, `:21` |
+| Misc | `dir_size`, `copy_dir_all`, `detect_exe_architecture` | `src/core/fsutil.rs:62`, `:116`, `src/core/sysinfo.rs:80` |
 
 The VDF line tokenizer `extract_quoted_values` lives in `src/core/acf.rs` (`:200`), next
 to the appmanifest parser (see [08](Architecture-08-Library-Local)).
@@ -144,17 +150,17 @@ as a path so the caller can surface a clear error (`:63`).
 
 ### Proton path helpers
 
-- **`derive_runner_root`** (`src/core/runner.rs:498`): from a binary path, derive the
+- **`derive_runner_root`** (`src/core/runner.rs:497`): from a binary path, derive the
   runtime's root directory. If the binary lives in a `bin/` dir (wine-tkg layout)
   the root is one level up. Otherwise (the `proton` script case) it's the parent.
   Used to anchor component detection.
-- **`get_master_steam_config`** (`src/core/steam_host.rs:376`) → `MasterSteamConfig`
-  (`:369`): resolves `~/.config/Aurelia/master_steam_prefix` and detects whether
+- **`get_master_steam_config`** (`src/core/steam_host.rs:680`) → `MasterSteamConfig`
+  (`:673`): resolves `~/.config/Aurelia/master_steam_prefix` and detects whether
   the prefix layout is `…/pfx/drive_c` (`"pfx"`) or `…/drive_c` (`"root"`),
   exposing `root_dir`, `wine_prefix`, `layout_kind`, and a discovered
-  `steam_exe`. `resolve_master_wineprefix` (`:433`) is the thin accessor for the
+  `steam_exe`. `resolve_master_wineprefix` (`:737`) is the thin accessor for the
   resolved prefix.
-- **`find_steam_exe_in_prefix`** (`src/core/steam_host.rs:401`): locates `steam.exe`
+- **`find_steam_exe_in_prefix`** (`src/core/steam_host.rs:705`): locates `steam.exe`
   inside a prefix (`Program Files (x86)/Steam` then `Program Files/Steam`), matching
   the file name case-insensitively (Steam's installer writes `Steam.exe`).
 
@@ -185,7 +191,7 @@ dir lives in the **library that holds the game**, not always the configured one
 (`game_compat_data_dir`, `src/core/paths.rs:99`), unless the game has a custom
 `prefix_dir`, which `game_compat_data_dir` returns as is (so `proton_compat_prefix`
 and `game_save_prefix` follow it too). `game_library_root`
-(`src/core/paths.rs:125`) picks the library in this order:
+(`src/core/paths.rs:170`) picks the library in this order:
 
 1. `library_from_install_path`: if the install path is `<lib>/steamapps/common/<dir>`
    and `<lib>/steamapps/appmanifest_<app_id>.acf` exists, use `<lib>`.
@@ -193,6 +199,12 @@ and `game_save_prefix` follow it too). `game_library_root`
    first library with it among the Steam root candidates and the paths listed in the
    `libraryfolders.vdf` of the configured library and of each root.
 3. Otherwise the configured `steam_library_path`.
+
+Since v0.4.0 the prefix's library is `game_prefix_library` (`src/core/paths.rs:144`) on top
+of that: a game library that can't hold symlinks (exFAT, FAT; `library_supports_symlinks`,
+`:126`, probes `steamapps` once per folder with `fsutil::supports_symlinks`) keeps the
+prefix in the configured library when that one can (`prefix_library_root`, `:131`), with a
+one-time warning. `game_compat_data_dir` uses it.
 
 If the game's library differs from the configured one, an older prefix still exists
 under the configured library and none exists yet in the game's library,
@@ -203,7 +215,7 @@ Callers: `src/steam_client/launch.rs` (`steam_wineprefix_for_game` for the runni
 record, `game_save_prefix` for cloud sync), `src/app/commands/cloud.rs` (`game_save_prefix`),
 `src/launch/stages/prepare_prefix.rs` and `src/launch/stages/resolve_dll_providers.rs`
 (`wineprefix_for_game`), `src/launch/runners/wine_tkg/mod.rs` (`effective_game_prefix`;
-`SteamLayout::derive` also uses `game_library_root` for `STEAM_COMPAT_DATA_PATH`, takes
+`SteamLayout::derive` also uses `game_prefix_library` for `STEAM_COMPAT_DATA_PATH`, takes
 a custom `prefix_dir` as that path directly and then treats the game as `PerGame` so
 Steam shares the custom prefix) and `src/launch/runners/luxtorpeda.rs`
 (`compat_data_path`, via `game_compat_data_dir`).
@@ -261,7 +273,7 @@ parsed from `version` files or sniffed out of DLL byte strings via
 
 ### STEAM_COMPAT / Steam-client helpers
 
-- **`host_steam_client_path`** (`src/core/steam_host.rs:37`): the real Steam install dir,
+- **`host_steam_client_path`** (`src/core/steam_host.rs:38`): the real Steam install dir,
   used as `STEAM_COMPAT_CLIENT_INSTALL_PATH` so Proton's `lsteamclient` can reach the
   running client. The root comes from `config::detect_steam_path`, which (outside
   Windows) checks the legacy native paths plus `library::steam_root_candidates()` (Flatpak, Snap, Debian)
@@ -270,21 +282,36 @@ parsed from `version` files or sniffed out of DLL byte strings via
   Outside Windows it returns `None` unless `steam_client_installed` finds a real client:
   `ubuntu12_32/steam`, `steam.sh` or `steam.exe` in the root, `steam` on `PATH`, or a
   Flatpak `com.valvesoftware.Steam` app dir. A leftover data dir alone no longer counts.
-- **`setup_fake_steam_trap`** (`:6`): creates dummy `steam`/`steam.sh`
+- **`setup_fake_steam_trap`** (`:7`): creates dummy `steam`/`steam.sh`
   no-op scripts under `<config>/fake_env`, used as a fake
   `STEAM_COMPAT_CLIENT_INSTALL_PATH` in standalone launches and for the master Steam
-  prefix (`insert_fake_steam_trap`, `src/launch/runners/runner.rs:82`;
-  `src/launch/mod.rs:202`).
-- **`is_steam_running`** (`src/core/steam_host.rs:108`) / **`ensure_steam_running`**
-  (`:170`), Linux only (`is_steam_running` is always `false` elsewhere): detect the
-  host client (via `$HOME/.steam/steam.pid` then a `/proc` scan for
-  `steam`/`steamwebhelper`; zombie entries, `State: Z`, don't count) and, if absent,
-  start it with `-silent` through `start_steam_detached` so Steamworks/Family-Sharing
-  has a client to talk to. A failed start is logged, not fatal.
-- **`start_steam_detached(args)`** (`:263`, Linux): picks a launcher with
+  prefix (`insert_fake_steam_trap`, `src/launch/runners/runner.rs:71`;
+  `src/launch/mod.rs:218`).
+- **`is_steam_running`** (`src/core/steam_host.rs:109`) / **`ensure_steam_running`**
+  (`:206`), Linux: detect the host client (via `$HOME/.steam/steam.pid` then a `/proc`
+  scan for `steam`/`steamwebhelper`; zombie entries, `State: Z`, don't count) and, if
+  absent, start it with `-silent` through `start_steam_detached` so
+  Steamworks/Family-Sharing has a client to talk to. A failed start is logged, not fatal.
+  Since v0.4.0 macOS has its own `is_steam_running` (`:164`): a `sysinfo` scan for a
+  `steam_osx` owned by this user (`Steam Helper` and the respawned `ipcserver` don't count);
+  on Windows it is always `false` here (the registry check lives in
+  `SteamClient::steam_is_running`).
+- **`steam_is_logged_on`** (`:394`, Linux and macOS): the last `[Logged On` / `[Logged Off`
+  line of the host client's `logs/connection_log.txt` (its tail, 64 KiB);
+  `wait_for_steam_logged_on` (`:412`, Linux) polls it for up to the given timeout. For the
+  in-Wine Steam client (both v0.4.1), `master_steam_is_logged_on` (`:437`) reads the master
+  prefix's connection log, and `master_steam_has_saved_login` (`:458`) checks
+  `config/loginusers.vdf` for an account with auto-login, which works while that Steam is
+  closed.
+- **`SteamExitSync`** (`:479`, v0.4.0): marks the ends of the host client's
+  `logs/gameprocess_log.txt` and `logs/cloud_log.txt` before a launch, and `wait` returns
+  once Steam has started (or has no) exit upload for that run, at most 42 s later, so
+  Aurelia's own Cloud upload doesn't collide with Steam's (see
+  [12](Architecture-12-Cloud-Relocate)).
+- **`start_steam_detached(args)`** (`:299`, Linux): picks a launcher with
   `steam_launcher` and spawns it with null stdio in its own session (`setsid`). A
   thread waits on the child so no zombie is left in a long-lived daemon. Errors if no
-  launcher is found. `steam_launcher` (`:220`) classifies the root with
+  launcher is found. `steam_launcher` (`:256`) classifies the root with
   `steam_root_kind` (`Native` / `Flatpak` / `Snap`, by path) and returns a
   `SteamLauncher { program, prefix_args }`: `flatpak run com.valvesoftware.Steam` for a
   Flatpak root (when `flatpak` is on `PATH`), else `steam` on `PATH`, else
@@ -293,7 +320,7 @@ parsed from `version` files or sniffed out of DLL byte strings via
   `SteamClient::shutdown_steam`/`start_steam` use it on Linux with `-shutdown` /
   `-silent`, and `core::time::wait_until(done, timeout, interval)`
   (`src/core/time.rs:23`), a blocking poll, waits up to 30 s for Steam to exit (see
-  [03](Architecture-03-Steam-Client-Core#host-desktop-steam-control-windows-and-linux)).
+  [03](Architecture-03-Steam-Client-Core#host-desktop-steam-control-windows-linux-macos)).
 
 ### Time helpers
 
@@ -315,12 +342,12 @@ formats a timestamp as `YYYY-MM-DD` (UTC) without a date crate.
   itself.
 - **`detect_exe_architecture`** (`src/core/sysinfo.rs:80`): reads the PE header (MZ →
   `0x3C` offset → COFF machine field) to return `X86` / `X86_64` / `Unknown`.
-- **`ensure_steam_appid`** (`src/core/fsutil.rs:21`): writes `steam_appid.txt` only when
+- **`ensure_steam_appid`** (`src/core/fsutil.rs:73`): writes `steam_appid.txt` only when
   the file is missing (`create_new`), so a game's own file is never overwritten. If the
   write fails, the partial file is removed so a later launch can retry. It returns
-  whether it wrote the file. `ensure_steam_appid_logged` (`:56`) logs instead of failing
+  whether it wrote the file. `ensure_steam_appid_logged` (`:108`) logs instead of failing
   and is what the launch paths call.
-- **`dir_size`** (`src/core/fsutil.rs:10`): sum of all regular-file bytes under a path
+- **`dir_size`** (`src/core/fsutil.rs:62`): sum of all regular-file bytes under a path
   (0 if absent). Shared by the install move (progress total), the app size written to
   `libraryfolders.vdf` on relink/import and the duplicate-install report.
 - **Path safety** (`src/core/paths.rs`): `is_safe_dir_name` (`:8`) accepts only one
@@ -403,13 +430,13 @@ so it is unit-tested without Steam (`src/library/depot_browser/tests/`).
 
 | Method (`src/steam_client/depot_files.rs`) | Purpose | Line |
 | --- | --- | --- |
-| `SteamClient::depot_manifest_files` | Resolve the manifest for a `ManifestRef`, return `(manifest_id, rows)` | `:162` |
-| `SteamClient::fetch_manifest_files` | Rows for a known source app and manifest id | `:174` |
-| `SteamClient::download_depot_file` | Download one file, SHA-1 checked | `:185` |
+| `SteamClient::depot_manifest_files` | Resolve the manifest for a `ManifestRef`, return `(manifest_id, rows)` | `:189` |
+| `SteamClient::fetch_manifest_files` | Rows for a known source app and manifest id | `:201` |
+| `SteamClient::download_depot_file` | Download one file, SHA-1 checked | `:223` |
 
-`manifest_access` (`:47`) fetches the app's PICS buffer, resolves the depot through
+`manifest_access` (`:55`) fetches the app's PICS buffer, resolves the depot through
 `depots::resolve_depot` and takes `resolved.source_app(depot_id)`, so a shared depot is
-read through its owner app. `access_for` (`:70`) then gets the 32-byte depot key (an
+read through its owner app. `access_for` (`:78`) then gets the 32-byte depot key (an
 error if the account has no access) and the manifest request code (a failure is logged
 and left `None`).
 
@@ -463,8 +490,8 @@ small JSON record under `~/.config/Aurelia/running/<app_id>.json`.
 | `clear` | Delete a record (called on exit / after stop) | `:122` |
 | `list` | All recorded games, live or stale | `:130` |
 | `processes_for_app` | Live PIDs whose environment has `STEAM_COMPAT_APP_ID=<id>` or `SteamAppId=<id>` (exact `/proc/<pid>/environ` entry match, unix) | `:153` |
-| `list_active` | `list` filtered through `reconcile` | `:200` |
-| `reconcile` | Keep a record that owns its PID, re-point it at a surviving app process, or delete it as stale | `:206` |
+| `list_active` | `list` filtered through `reconcile` | `:210` |
+| `reconcile` | Keep a record that owns its PID, re-point it at a surviving app process, or delete it as stale | `:216` |
 
 After the spawned process exits, `play_game` keeps the record alive while
 `processes_for_app` still finds the game (wrappers and script launchers exit before
@@ -489,7 +516,7 @@ used to stop a game. Backs `aurelia kill` and `aurelia daemon stop|list`. Uses
 | `find_aurelia_processes(is_daemon)` | enumerate all `aurelia` procs except self; the caller passes the argv test that tells a daemon apart | `src/compat/proc_admin.rs:23` |
 | `kill_pids` | terminate the given pids, returns count signalled | `src/compat/proc_admin.rs:53` |
 | `kill_process_tree(pid, force)` | terminate the tree rooted at `pid`: `taskkill /PID <pid> /T` (`/F` with `force`) on Windows; on Unix `SIGTERM` to every pid of the tree, 500 ms grace, then `SIGKILL` (`SIGKILL` at once with `force`) | `src/compat/proc_admin.rs:70` |
-| `process_tree_pids` | Unix: root pid plus its live descendants, from the `PPid:` line of each `/proc/<pid>/status` | `src/compat/proc_admin.rs:107` |
+| `process_tree_pids` | Unix: root pid plus its live descendants, from the `PPid:` line of each `/proc/<pid>/status` | `src/compat/proc_admin.rs:162` |
 
 The daemon test is not in this module, so the library does not depend on the CLI
 parser: callers pass `crate::app::daemon::is_daemon_argv` (`src/app/daemon/mod.rs:234`).
@@ -524,6 +551,12 @@ ready-to-use links instead of reconstructing them.
 
 Base constants: `CDN_APPS_BASE` and `STORE_APP_BASE` (`:7`–`:8`).
 
+Since v0.4.0 these flat URLs are only the fallback: `list` prefers the hashed store artwork
+(`shared.steamstatic.com/store_item_assets/...`) from the cached `StoreBrowse` reply
+(`library_art`, `src/app/commands/library.rs`), and `dlc` the store asset URLs of each DLC
+(`dlc_image` / `dlc_fallback_image`, `src/app/commands/info.rs`). `logo` stays flat, since
+`StoreBrowse` has no logo field.
+
 ---
 
 ## `output.rs`: output/input routing
@@ -547,6 +580,8 @@ elsewhere. They all emit through these macros.
 | `read_line_opt_blocking` | blocking line read for sync prompts (`prompt_line`) | `:175` |
 | `DaemonStdin` | buffers forwarded client stdin (or the real-stdin pump) into whole lines | `:212` |
 | `cli_println!` / `cli_print!` / `cli_eprintln!` / `cli_eprint!` | `println!`-alikes routed through `write` | `:257`–`:287` |
+| `terminal_width` | width for wrapped tables | `:292` |
+| `table::Table` | PowerShell `Format-Table` style table (v0.4.0): Title-case headers, `left`/`right` columns, `row`, `render(width)` wraps the last column (at least 20 columns of room), `print`; all CLI tables use it | `src/app/output/table.rs:14` |
 
 The context is stored in a `tokio::task_local!` (`CTX`, `:77`). `write` uses
 `try_with` so that outside a daemon scope it transparently falls back to
@@ -650,7 +685,7 @@ umu should be wired to **consume** its output rather than computing prefixes
 independently. Crucially, umu expects `STEAM_COMPAT_DATA_PATH` to point at the
 compatdata *parent* (`…/compatdata/<app_id>`), while this helper returns the
 `pfx` child. The caller must pass the parent as `STEAM_COMPAT_DATA_PATH` and the
-`pfx` child as `WINEPREFIX`, mirroring how `src/launch/mod.rs:198`–`:199` (master
+`pfx` child as `WINEPREFIX`, mirroring how `src/launch/mod.rs:214`–`:215` (master
 prefix) and `src/launch/runners/wine_tkg/` set these today.
 
 ### 3. Process tracking must survive umu's child Proton processes
@@ -664,14 +699,14 @@ Proton:
 
 - `running.rs` records the per-game `wineprefix` (`src/compat/running.rs:52`), but
   only for per-game compatdata prefixes, never the shared master prefix.
-- `stop_game` (`src/steam_client/process.rs:172`) does **not** rely on the PID
+- `stop_game` (`src/steam_client/process.rs:194`) does **not** rely on the PID
   tree alone. It first `reconcile`s the record (a stale one is cleared and `stop`
   fails), then:
   1. sweeps wine processes inside the recorded per-game prefix
-     (`kill_wine_processes_in_prefix`, `process.rs:286`),
+     (`kill_wine_processes_in_prefix`, `process.rs:320`),
   2. and (the authoritative path) kills **every process carrying
      `STEAM_COMPAT_APP_ID=<app_id>` in its environment**
-     (`kill_processes_for_app`, `process.rs:214`), scanning `/proc/*/environ`,
+     (`kill_processes_for_app`, `process.rs:236`), scanning `/proc/*/environ`,
   3. then kills the recorded PID tree (`proc_admin::kill_process_tree`), but only if
      the record still owns that PID (same start time).
 

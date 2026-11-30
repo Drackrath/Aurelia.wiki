@@ -7,7 +7,7 @@ This area of Aurelia lets the CLI interact with two Steam content ecosystems tha
 - **Steam Workshop**: user-published add-on content (mods, maps, collections). Aurelia can browse/search it, read item and collection metadata, subscribe/unsubscribe, download and install item content to disk, uninstall, rate, and read/post comments.
 - **Steam Community Market**: the in-client marketplace for tradable/marketable items. Aurelia can view an account's inventory, look up item prices, search listings, read the wallet balance, and list the account's own active listings and buy orders. It is **read-only** in Phase 1. Buying and selling are planned.
 
-The implementation spans three files, all part of the `steam_client` module (registered in `src/steam_client/mod.rs:115,157,159`):
+The implementation spans three files, all part of the `steam_client` module (registered in `src/steam_client/mod.rs:120,157,159`):
 
 | File | Responsibility |
 |------|----------------|
@@ -17,13 +17,13 @@ The implementation spans three files, all part of the `steam_client` module (reg
 
 A key architectural distinction: Workshop methods talk to the **CM (Connection Manager) connection** via protobuf service methods/jobs, whereas Market methods talk to **`steamcommunity.com` web endpoints** and therefore need a minted web session.
 
-The shared data models live in `src/core/models.rs` (`WorkshopItem`, `WorkshopItemKind`, `WorkshopQueryPage`, `WorkshopInstalledInfo`, `WorkshopComment` at `src/core/models.rs:416-480`). The CLI command surface lives in `src/app/cli/` (`WorkshopCommand` at `src/app/cli/workshop.rs:8`, `MarketCommand` at `src/app/cli/social.rs:18`), with handlers in `src/app/commands/workshop.rs` and `src/app/commands/market.rs`.
+The shared data models live in `src/core/models.rs` (`WorkshopItem`, `WorkshopItemKind`, `WorkshopQueryPage`, `WorkshopInstalledInfo`, `WorkshopComment` at `src/core/models.rs:456-520`). The CLI command surface lives in `src/app/cli/` (`WorkshopCommand` at `src/app/cli/workshop.rs:8`, `MarketCommand` at `src/app/cli/social.rs:18`), with handlers in `src/app/commands/workshop.rs` and `src/app/commands/market.rs`.
 
 ---
 
 ## 2. Workshop
 
-All networked Workshop methods are `impl SteamClient` and begin by borrowing the live connection via `require_connection` (`src/steam_client/mod.rs:265`), which yields the typed `auth_required` error ("not logged in") when there is no connection.
+All networked Workshop methods are `impl SteamClient` and begin by borrowing the live connection via `require_connection` (`src/steam_client/mod.rs:273`), which yields the typed `auth_required` error ("not logged in") when there is no connection.
 
 ### 2.1 Browse / Search
 
@@ -38,7 +38,7 @@ All networked Workshop methods are `impl SteamClient` and begin by borrowing the
 | `numperpage` | Clamped to Steam's `1..=100` |
 | `required_tags` | Optional tag filter |
 
-It sets `return_details(true)` and `return_children(true)` so each result maps to a complete `WorkshopItem`. Sort values (mapped by `WorkshopSort` in `src/app/cli/args.rs:191`):
+It sets `return_details(true)` and `return_children(true)` so each result maps to a complete `WorkshopItem`. Sort values (mapped by `WorkshopSort` in `src/app/cli/args.rs:258`):
 
 | Sort | `query_type` |
 |------|--------------|
@@ -90,12 +90,12 @@ Comment threads are keyed by the item creator's SteamID64 + the publishedfileid,
 
 ### 2.7 Status: installed vs subscribed + update detection
 
-There is no single "status" method in the client. The view is composed in `cmd_workshop_status` (`src/app/commands/workshop.rs:311`):
+There is no single "status" method in the client. The view is composed in `cmd_workshop_status` (`src/app/commands/workshop.rs:313`):
 
 1. Read the **local** install set with `read_installed_workshop` (no network).
 2. Best-effort fetch the **subscribed** ids with `fetch_subscribed_items` (`unwrap_or_default` so `status` still works offline).
 3. Take the union of installed + subscribed ids and batch-fetch current details with `fetch_published_file_details`.
-4. **Update detection** (`src/app/commands/workshop.rs:354-358`): an item shows `update_available` when it is installed *and* the live `hcontent_file` (current manifest gid) is non-zero and differs from the locally recorded `manifest_id`.
+4. **Update detection** (`src/app/commands/workshop.rs:356-360`): an item shows `update_available` when it is installed *and* the live `hcontent_file` (current manifest gid) is non-zero and differs from the locally recorded `manifest_id`.
 
 So three orthogonal flags per item: `installed`, `subscribed`, `update`.
 
@@ -106,8 +106,8 @@ So three orthogonal flags per item: `installed`, `subscribed`, `update`.
 - **Constraint:** v1 supports **SteamPipe** items only (those with a non-zero `hcontent_file`). Legacy `file_url` UGC bails with an error (`src/steam_client/workshop.rs:425`).
 - The **workshop depot id equals the consumer app id** (`depot_id = app_id`, `src/steam_client/workshop.rs:436`). The manifest to download is the item's `hcontent_file`.
 - Destination dir and ACF path are computed from `workshop_manifest.rs` helpers (see §2.10).
-- A spawned task emits `Queued`, updates the shared `DownloadState`, then runs a 250 ms ticker (`spawn_progress_reporter`, `src/steam_client/download.rs:249`) forwarding live byte counters as `Downloading` messages.
-- The actual transfer delegates to `download_depot_to` (defined in `src/steam_client/install.rs:646`), the shared CDN depot downloader.
+- A spawned task emits `Queued`, updates the shared `DownloadState`, then runs a 250 ms ticker (`spawn_progress_reporter`, `src/steam_client/download.rs:281`) forwarding live byte counters as `Downloading` messages.
+- The actual transfer delegates to `download_depot_to` (defined in `src/steam_client/install.rs:723`), the shared CDN depot downloader.
 - **On success**, it records the item via `upsert_installed_item`, then emits `Completed`. If the manifest write fails after a good download, it emits `Failed` noting "content downloaded but failed updating workshop manifest".
 
 ### 2.9 Uninstall & local read
@@ -191,25 +191,25 @@ JSON robustness helpers shared across parsers: `as_i64_loose` / `as_u64_loose` (
 
 | Type | Defined in |
 |------|-----------|
-| `WorkshopItem`, `WorkshopItemKind`, `WorkshopQueryPage`, `WorkshopInstalledInfo`, `WorkshopComment` | `src/core/models.rs:416-480` |
+| `WorkshopItem`, `WorkshopItemKind`, `WorkshopQueryPage`, `WorkshopInstalledInfo`, `WorkshopComment` | `src/core/models.rs:456-520` |
 | `InstalledWorkshopItem` (`pub(crate)`) | `src/steam_client/workshop_manifest.rs:20` |
 | `InventoryItem`, `MarketPrice`, `MarketSearchResult`, `MyListing`, `MyBuyOrder`, `MyMarketState`, `WalletBalance` | `src/steam_client/market.rs:22-107` |
 | `WebSession` | `src/web/web_session.rs:21` |
-| `DownloadProgress`, `DownloadProgressState`, `DownloadState` | `src/core/models.rs:292-389` |
+| `DownloadProgress`, `DownloadProgressState`, `DownloadState` | `src/core/models.rs:327-428` |
 
 ### Cross-module interactions
 
 | From | Calls | Where |
 |------|-------|-------|
 | `workshop.rs::install_workshop_item` | `workshop_manifest::workshop_content_dir` / `workshop_manifest_path` / `upsert_installed_item` | `src/steam_client/workshop.rs:441,448,491` |
-| `workshop.rs::install_workshop_item` | `SteamClient::download_depot_to` (shared depot downloader) | `src/steam_client/install.rs:646` |
+| `workshop.rs::install_workshop_item` | `SteamClient::download_depot_to` (shared depot downloader) | `src/steam_client/install.rs:723` |
 | `workshop.rs::{install,uninstall,read}_*` | `load_launcher_config` (library root) | `src/core/config.rs` |
 | `workshop.rs::uninstall_workshop_item` | `workshop_manifest::workshop_content_dir` / `remove_installed_item` | `src/steam_client/workshop_manifest.rs:45,109` |
 | `workshop.rs::read_installed_workshop` | `workshop_manifest::read_workshop_manifest` | `src/steam_client/workshop_manifest.rs:65` |
 | `market.rs` (all account-scoped `*_via`) | `WebSession::get_text` on a session from `web_access()` (`SteamClient::web_session` or a stored web token) | `src/app/commands/common.rs`, `src/steam_client/market.rs:116`, `src/web/web_session.rs:69` |
 | `market.rs::parse_inventory` | `ECON_IMAGE_BASE` | `src/web/web_session.rs:16` |
-| `src/app/run.rs` dispatch → `src/app/commands/{workshop,market}.rs` handlers | every public function above | `src/app/run.rs:366-380`, `:613-646` |
-| `commands/workshop.rs::cmd_workshop_status` | `read_installed_workshop` + `fetch_subscribed_items` + `fetch_published_file_details` | `src/app/commands/workshop.rs:311` |
+| `src/app/run.rs` dispatch → `src/app/commands/{workshop,market}.rs` handlers | every public function above | `src/app/run.rs:378-392`, `:646-679` |
+| `commands/workshop.rs::cmd_workshop_status` | `read_installed_workshop` + `fetch_subscribed_items` + `fetch_published_file_details` | `src/app/commands/workshop.rs:313` |
 
 ### Transport summary
 

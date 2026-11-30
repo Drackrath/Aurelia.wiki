@@ -15,17 +15,17 @@ aurelia list [-i] [-s <TEXT>] [-c <NAME>] [-o] [-u] [--json]
 | `-i, --installed` | Only show installed games. |
 | `-s, --search <TEXT>` | Filter by case-insensitive substring of the name. |
 | `-c, --collection <NAME>` | Only show games in the named [collection](Usage-Collections) (by name or id). Static collections only. |
-| `-o, --online` | Add an `ONLINE` column indicating whether each game appears to require an internet connection (see below). |
+| `-o, --online` | Add an `Online` column indicating whether each game appears to require an internet connection (see below). |
 | `-u, --check-updates` | Compute `update_available` for installed games by comparing local and remote depot manifests (owned and Family-Shared). One manifest fetch per game, so slower than a plain listing. Off by default. |
 | `-j, --json` | Emit JSON instead of a table. |
 
-The `STATUS` column shows `installed`, `update` (installed with an update available),
+The `Status` column shows `installed`, `update` (installed with an update available),
 `mismatch` (with `--check-updates`: nothing newer to download, but Steam wants a different
 depot set, see [`update`](Usage-Installation-and-Maintenance#update)), or `-` (not
 installed). A non-default branch is shown in brackets after the name. The `--json` output
 carries the same as the `update_available` and `steam_config_mismatch` booleans.
 
-The `COLLECTIONS` column lists the [collections](Usage-Collections) each game belongs to
+The `Collections` column lists the [collections](Usage-Collections) each game belongs to
 (comma-joined names of the **static** collections whose membership includes it, while dynamic
 collections are skipped since they can't be resolved offline). It is empty (`-`) when a game is
 in no collection. The `--collection <NAME>` filter narrows the listing to a single collection's
@@ -36,7 +36,7 @@ Steam **tooling** (Proton, the Steam Linux Runtimes, and Steamworks Common
 Redistributables) is filtered out, so the list shows only real games rather than the
 runtime/redistributable app ids that share the library.
 
-With **`--online`**, an extra `ONLINE` column reports whether the game looks like it
+With **`--online`**, an extra `Online` column reports whether the game looks like it
 **requires** a connection to play: `yes`, `no`, or `?` (undetermined). Steam exposes no
 explicit flag for this, so it is inferred from the game's PICS store categories: a title
 is treated as online-required when it advertises an online-multiplayer category (MMO,
@@ -44,7 +44,7 @@ Online PvP, Online Co-op) but **no** single-player support. This makes one PICS 
 listed game, so it is slower than a plain listing and needs an active session. Without one
 the column reads `?`. The `--json` output carries an `online_required` boolean (or `null`).
 
-The `LICENSE` column shows whether the logged-in account holds a license for the game:
+The `License` column shows whether the logged-in account holds a license for the game:
 
 | Value | Meaning |
 | --- | --- |
@@ -52,9 +52,15 @@ The `LICENSE` column shows whether the logged-in account holds a license for the
 | `family-shared` | Installed locally but licensed to a **different** account, borrowed via Steam Family Sharing. |
 | `unlicensed` | Installed under this account with no license record (e.g. redistributables, soundtrack/DLC, or a delisted free app). |
 
+The `Type` column shows the store's app type (`Game`, `DLC`, `Soundtrack`, `Demo`, …), or
+`Removed` (the store entry is gone) or `Delisted` (the store hides it) for an app the store no
+longer sells. A soundtrack installed under `steamapps/music` instead of `steamapps/common` is
+found there and shown as `Soundtrack` even without store data. `-` means the type is unknown.
+The `--json` output carries the same as `type` (`null` when unknown).
+
 The list includes Family-Shared games **even when they are not installed**: the full
 shared library offered by your Steam Family is queried and merged in (these show
-`STATUS` `-`). Family-Sharing is determined two ways, both requiring an active session:
+`Status` `-`). Family-Sharing is determined two ways, both requiring an active session:
 the Steam Families shared-library list, and, for installed games, comparing the
 `LastOwner` in the `appmanifest` against your SteamID. The `--json` output includes
 `is_owned` and `is_family_shared` booleans per game.
@@ -66,6 +72,14 @@ through Proton without re-deriving it (`null` when not installed or undetermined
 also carry `size_on_disk`, the installed size in bytes as recorded in the game's
 `appmanifest` (`SizeOnDisk`). It is `null` for a game that is not installed.
 
+Every `--json` entry also has `store_url` and an `assets` object with `header`, `capsule`,
+`hero` and `logo` URLs. `header`, `capsule` and `hero` are the store's own (hashed) artwork
+URLs where the store has them, falling back to Steam's conventional CDN paths. `logo` is always
+the CDN path. The artwork and app types come from one batched `StoreBrowse` lookup and are
+cached for 14 days in `info_cache/art_cache.json` in the config directory. Apps missing from
+the cache are fetched only with a working session. Offline, the cached values or the CDN
+fallbacks are used.
+
 ```bash
 aurelia list
 aurelia list --installed
@@ -75,7 +89,7 @@ aurelia list --json > library.json
 
 **Without an Aurelia session** (you haven't run `aurelia login`, or you're offline),
 `list` falls back to the locally signed-in Steam client's own caches and still shows your
-full library: every game is reported as `owned` with `STATUS` `-` unless installed. This
+full library: every game is reported as `owned` with `Status` `-` unless installed. This
 requires only that the Steam client itself is signed in. No network access is used. Running
 `aurelia login` re-enables the strictly richer network path (live ownership, update status,
 and not-installed Family-Shared titles).
@@ -141,6 +155,9 @@ to Steam's conventional CDN paths) so a front-end doesn't have to guess them. It
 - **System requirements** (minimum and recommended), the one part with no CM source, from a
   single HTTPS storefront request per app. If it fails, the requirements are left out and
   the rest of `info` still prints.
+- The store's **DRM notice** (e.g. third-party DRM or account requirements), from the same
+  storefront request, with HTML stripped. The text view prints it as `DRM       : <notice>`,
+  and the JSON carries it as `extended.drm_notice` (`null` when the store shows none).
 
 > Since v0.1.37-2, user tags come from `StoreBrowse` instead of SteamSpy, so they show up
 > without `--extended`. The `extended.tags` array in the JSON output is still filled, for
@@ -181,7 +198,7 @@ before). **Several** ids produce a JSON **array** of those objects, in the order
 
 ```bash
 aurelia info 690830                      # protocol-native fields, tags and rating included
-aurelia info 690830 --extended           # + requirements, Metacritic, genres, categories
+aurelia info 690830 --extended           # + requirements, DRM notice, Metacritic, genres, categories
 aurelia info 690830 --json               # single object
 aurelia info 690830 570 730 --json       # array of three objects, one logon
 aurelia info 690830 --no-cache           # force a fresh fetch
@@ -194,38 +211,96 @@ For a side-by-side price comparison across regions, use [`price`](Usage-Store-an
 
 ## `dlc`
 
-List a game's DLC together with its ownership and install state. Requires login
-(ownership is checked against your account).
+List a game's DLC together with its ownership and install state. Needs a session unless
+the [DLC cache](#dlc-cache) is fresh.
 
 ```text
-aurelia dlc <APP_ID> [--json]
+aurelia dlc <APP_ID> [--all] [--no-cache] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
-| `-j, --json` | Emit JSON instead of formatted text. |
+| `--all` | Also list **retired** DLC (see below). |
+| `--no-cache` | Ignore the [DLC cache](#dlc-cache) and fetch everything from Steam. The fresh result is written back to the cache. |
+| `-j, --json` | Emit JSON instead of a table. |
 
 A focused alternative to `info` when you only want the DLC list. The DLC ids come from
 PICS appinfo and their names, prices and release dates from a single batched `StoreBrowse`
-lookup (both over the CM connection, no storefront API). The text view has a `PRICE` column
-(in your [price region](Usage-Configuration#config-country)) and the JSON entries carry
-`price` and `release_date`. If that store lookup fails, `dlc` prints a warning and still lists
-the DLC, without names or prices. Each entry is then annotated with:
+lookup (both over the CM connection, no storefront API). The table has the columns `AppId`,
+`Owned`, `Status`, `Price` (in your [price region](Usage-Configuration#config-country), with
+the discount in brackets) and `Name`. If the store lookup fails, `dlc` prints a warning and
+still lists the DLC, without names or prices. Each entry is then annotated with:
 
-- **owned**: your account holds a license for the DLC (an app ownership ticket is
-  issued).
+- **owned**: your account holds a license for the DLC (see [Ownership](#ownership) below).
 - **installed**: the DLC's content is present on disk (its depots are recorded in
   the base game's appmanifest).
 - **disabled**: the DLC is listed in the base game's `DisabledDLC`, so Steam treats
   it as turned off.
 
-In the text view the `STATUS` column collapses installed/disabled into
+In the text view the `Status` column collapses installed/disabled into
 `not-installed`, `disabled`, or `enabled`. The base game must be installed for the
 install/enable state to be meaningful. Otherwise every DLC reads as `not-installed`.
 
+**Retired DLC.** A DLC id the store has no named entry for any more is treated as
+**retired** and hidden, unless you own it, it is installed or it is disabled. `--all` lists
+every retired DLC, marked `(retired)` after its name. When the store lookup failed,
+retirement is unknown and nothing is hidden.
+
+The `--json` output is `{ "app_id", "dlc": [ { "app_id", "name", "owned", "installed",
+"disabled", "price", "discount_pct", "discount_end_date", "release_date", "reviews",
+"image_url", "image_fallback_url", "store_url", "retired", "type" } ] }`. `image_url` and
+`image_fallback_url` are the store's own header and small-capsule URLs, falling back to
+Steam's conventional CDN paths. `retired` is `null` when the store lookup failed, and `type`
+is the store app type (e.g. `DLC`, `Soundtrack`).
+
 ```bash
 aurelia dlc 690830
+aurelia dlc 690830 --all        # include retired DLC
+aurelia dlc 690830 --no-cache   # refresh the list and ownership now
 aurelia dlc 690830 --json
+```
+
+### Ownership
+
+Ownership is read from the account's **licence list**, the packages Steam pushes at logon:
+a DLC counts as owned when one of your own licences includes it. A Family-Shared DLC counts
+only when the same lender also shares the base game, and only if you don't own the base game
+yourself. When no licence list is available, Aurelia asks Steam for an ownership ticket per
+DLC instead, eight at a time.
+
+A check Steam answers with a rate limit, a timeout or no connection is **not** read as
+"not owned": the command fails, and Aurelia pauses ownership checks for that game for 10
+minutes. During the pause it shows the cached ownership with a warning, or, if it has none,
+fails at once with `"type": "rate_limited"` (exit 75) and `retry_after_seconds` (see
+[Exit codes](Usage-Exit-Codes-and-Logging)).
+
+### DLC cache
+
+`dlc` caches its result on disk per app, language and price country, under
+`info_cache/dlc/<APP_ID>.<LANGUAGE>.<COUNTRY>.json` in the config directory. The two parts
+expire separately:
+
+| Part | Contents | Default lifetime |
+| --- | --- | --- |
+| List | The DLC ids and their store records (names, prices, release dates). | 24 hours |
+| Ownership | Which of them the account owns. | 1 hour |
+
+Refreshing the list also refreshes ownership. When both parts are fresh, `dlc` makes no
+Steam logon at all. Cached ownership belongs to the account that checked it: it is dropped
+when another account is signed in, and when the [session daemon](Usage-Session-Daemon) sees
+the account's licence list change (for example after a purchase). The installed and
+disabled state is never cached, it is always read from disk. A result whose store lookup
+failed is not written to the cache.
+
+Change the lifetimes in seconds with
+[`config dlc-cache`](Usage-Configuration#config-dlc-cache) (`0` fetches that part on every
+call). Without options it prints the current values. The `--json` output is
+`{ "dlc_list_cache_secs", "dlc_owned_cache_secs" }`.
+
+```bash
+aurelia config dlc-cache
+aurelia config dlc-cache --list 86400 --owned 3600
+aurelia config dlc-cache --owned 0     # always check ownership live
 ```
 
 ## `drm`

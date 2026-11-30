@@ -66,6 +66,13 @@ into a folder under `userdata`. Supported tokens:
   installed in, or the game's [custom prefix](Usage-Configuration#custom-prefix) when one is
   set. When it runs a native Linux build, `%Win*%` tokens are
   skipped unless the app remaps them (see below).
+- **macOS:** `%MacHome%` (`~`), `%MacAppSupport%` (`~/Library/Application Support`),
+  `%MacDocuments%` (`~/Documents`), `%MacCaches%` (`~/Library/Caches`), `%GameInstall%`.
+  `%Win*%` tokens resolve inside the Wine prefix the same way as on Linux.
+
+Token names are matched in any case, as Steam does (many appinfo rules spell
+`%GameInstall%` as `gameinstall`). The `steam_autocloud.vdf` marker Steam writes into
+Auto-Cloud folders is never uploaded.
 
 Which build counts follows the same choice as [`play`](Usage-Launching#play) (installed
 build, `config game --platform`, a pinned Proton version). Steam's per-OS **root overrides**
@@ -74,7 +81,9 @@ the Linux build is synced from the right place. The `{64BitSteamID}` and `{Steam
 placeholders in save paths are filled in with the signed-in account's ids.
 
 Token-less filenames are classic `ISteamRemoteStorage` files and live under the `--path`
-directory (default `<appid>/remote`). `%GameInstall%` resolves against the game's install
+directory (default `<userdata>/<account>/<appid>/remote`, where `<userdata>` is
+`~/.local/share/Steam/userdata` on Linux and `~/Library/Application Support/Steam/userdata`
+on macOS). `%GameInstall%` resolves against the game's install
 directory when it is installed.
 
 **Direction logic.** Direction filters only the *automatic* (non-conflicting) transfers, whereas
@@ -96,6 +105,13 @@ aurelia cloud sync 1245620 --resolve cloud # on conflict, keep Steam's copy
 aurelia cloud sync 1245620 --resolve local # on conflict, keep the on-disk copy
 aurelia cloud sync 1245620 --json
 ```
+
+**Around `play`.** The automatic sync also runs for native macOS builds. When the Steam
+client is running and tracks the game, Steam starts its own cloud upload as the game exits,
+and the server refuses a second upload batch while that one is open. Aurelia therefore
+watches Steam's logs and waits for Steam's exit sync to finish (at most 42 seconds)
+before it uploads. Without a Steam install, or when Steam didn't track the run, it uploads at
+once.
 
 **Network errors.** A file download or upload that fails on a connection error, a timeout,
 or an HTTP 429 or 5xx answer is retried up to three times, waiting 2, 4 and 8 seconds. A

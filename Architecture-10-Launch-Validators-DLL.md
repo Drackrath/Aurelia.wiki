@@ -60,17 +60,17 @@ pub trait LaunchValidator: Send + Sync {
 
 Defined at `src/launch/validators/mod.rs:6-9`. Validators do not fail the launch:
 they push diagnostic warnings into the `PipelineContext` via
-`ctx.add_warning(code, message)` (`src/launch/context.rs:239`). Each warning has
+`ctx.add_warning(code, message)` (`src/launch/context.rs:250`). Each warning has
 a stable machine-readable **code** (e.g. `INVARIANT_B_VIOLATION`) and a
 human-readable message.
 
 ### When validation runs in the pipeline
 
 Validators are registered in `LaunchPipeline::with_default_stages()`
-(`src/launch/pipeline.rs:84-89`), after the fourteen launch stages, and
+(`src/launch/pipeline.rs:90-95`), after the fourteen launch stages, and
 `LaunchPipeline::run` calls every validator **twice**: once before the first
-stage (`pipeline.rs:126-129`) and once more after spawn, verification and the
-log scan (`pipeline.rs:252-255`), on the final effective configuration:
+stage (`pipeline.rs:132-135`) and once more after spawn, verification and the
+log scan (`pipeline.rs:258-261`), on the final effective configuration:
 
 ```
 [validators, pre-stage pass]
@@ -182,7 +182,7 @@ nvapi, nvapi64, nvofapi64                  (NVAPI / Optical-Flow)
 `resolve()` takes one `DllResolveRequest` (`dll_provider_resolver.rs:62-71`):
 `game_exe_dir`, `runner_path`, `runner_components`, `d3d12_policy`,
 `target_arch`, and the optional custom DXVK / VKD3D / VKD3D-Proton roots.
-`ResolveDllProvidersStage` builds it (`resolve_dll_providers.rs:126-136`).
+`ResolveDllProvidersStage` builds it (`resolve_dll_providers.rs:108-118`).
 
 ### Provider tiers (priority order)
 
@@ -205,7 +205,7 @@ recorded (`:291-303`).
 ### Where runner-bundled DLLs come from
 
 `get_runner_dll_path` (`:390`) first derives the runner root via
-`crate::core::runner::derive_runner_root(runner_path)` (`src/core/runner.rs:498`),
+`crate::core::runner::derive_runner_root(runner_path)` (`src/core/runner.rs:497`),
 then matches the DLL to a *component family* and scans the family's layout
 subdirs under that root. The subdirs come from the shared layout constants in
 `src/compat/proton.rs`: `component_dll_subdirs(family)` (`proton.rs:147`)
@@ -268,7 +268,7 @@ This prevents wiring a 64-bit DLL into a 32-bit game.
   resolution, runner-provided DLLs are matched back to their component family so
   the report shows *which* bundled DLL satisfied each layer (`:188-206`). The
   report is serialized to `<session>/component_scan.json`
-  (`resolve_dll_providers.rs:209-214`).
+  (`resolve_dll_providers.rs:191-196`).
 
 ### How the decisions become real overrides / deployments
 
@@ -348,10 +348,10 @@ These guarantee the post-launch verification signals that
 | `wine_dll_overrides` | `src/launch/runners/wine_tkg/env.rs:201` | Adds resolver and fixup entries to the base string |
 | `wrap_command` | `src/launch/stages/user_launch_options.rs:135` | Merges a launch-option `WINEDLLOVERRIDES` per DLL |
 | `deploy_dll_symlinks` / `cleanup_dll_symlinks` | `src/core/dll_symlinks.rs:49`, `:147` | Symlinks resolved DLLs into `system32` / removes them |
-| `derive_runner_root` | `src/core/runner.rs:498` | Runner-root derivation used by resolver |
+| `derive_runner_root` | `src/core/runner.rs:497` | Runner-root derivation used by resolver |
 | `detect_runner_components` / `RunnerComponents` | `src/core/components.rs:40`, `:9` | Detects which layers a runner bundles |
 | `COMPONENT_FAMILIES` / `component_dll_subdirs` | `src/compat/proton.rs:132`, `:147` | Shared runner layout constants |
-| `add_warning` | `src/launch/context.rs:239` | Sink for validator warnings |
+| `add_warning` | `src/launch/context.rs:250` | Sink for validator warnings |
 
 **Data flow:**
 

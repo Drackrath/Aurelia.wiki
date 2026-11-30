@@ -48,7 +48,7 @@ Concretely, the daemon provides:
   (`aurelia::library::backlog`, `install_backlog.json`), which outlives the daemon.
 
 `AURELIA_NO_DAEMON` (env var) opts an invocation out of all of this and forces local
-execution (`src/app/run.rs:172`).
+execution (`src/app/run.rs:177`).
 
 ---
 
@@ -91,7 +91,7 @@ server and client code stay generic over the concrete type.
 | Windows | Named pipe | `\\.\pipe\aurelia-<USERNAME>` | `src/app/daemon/transport.rs:210-288` |
 
 - The endpoint can be overridden with `AURELIA_DAEMON_SOCKET` (set by the `--socket` flag,
-  see `src/app/run.rs:151-159`), letting a driver isolate its own daemon
+  see `src/app/run.rs:156-164`), letting a driver isolate its own daemon
   (`src/app/daemon/transport.rs:96-101`, `src/app/daemon/transport.rs:217-226`).
 - Daemons are kept separate per config directory. When `AURELIA_CONFIG_DIR` points
   somewhere other than the default `~/.config/Aurelia` (compared after canonicalizing),
@@ -162,10 +162,10 @@ rather than the daemon's (see §3.2).
 
 ### 2.4 Auto-forwarding: which commands forward vs. run locally
 
-`async_main` decides per-invocation (`src/app/run.rs:123-189`):
+`async_main` decides per-invocation (`src/app/run.rs:123-194`):
 
 1. Bare `aurelia daemon` (no sub-action) **becomes** the server, never forwarding
-   (`src/app/run.rs:150-165`).
+   (`src/app/run.rs:155-170`).
 2. `must_run_locally(&cli)` (`src/app/run.rs:61-121`) returns `true` for commands that must
    run in *this* process:
    - **Interactive `login`** (default credential prompt, `--qr`, `--code`/`--pin`, *not*
@@ -185,7 +185,7 @@ rather than the daemon's (see §3.2).
    and returns a `Forwarded` value: `Done(code)` → forwarded, `std::process::exit(code)`.
    `OutputClosed` → the local stdout/stderr broke mid-relay (the parent is gone), exit 0.
    `Unavailable` → no daemon could be reached or spawned, fall through to local
-   execution. A forwarding error is logged and also falls through (`src/app/run.rs:169-185`).
+   execution. A forwarding error is logged and also falls through (`src/app/run.rs:174-190`).
 
 ### 2.5 Lifecycle: start / stop / list / upgrade
 
@@ -195,13 +195,13 @@ rather than the daemon's (see §3.2).
   reachable immediately. The (possibly slow/failing) logon runs in the background and only
   blocks the first command that needs auth (`src/app/daemon/server.rs:134-199`).
 - **Start (implicit/auto-spawn):** the client spawns one on demand (see §4).
-- **List:** `aurelia daemon list` → `cmd_daemon_list` (`src/app/commands/launch.rs:663`)
+- **List:** `aurelia daemon list` → `cmd_daemon_list` (`src/app/commands/launch.rs:989`)
   enumerates processes via `proc_admin::find_aurelia_processes(is_daemon_argv)` filtered by
   `is_daemon` (`is_daemon_argv`, `src/app/daemon/mod.rs:234`, a clap parse of the process's
   argv, see
   [15](Architecture-15-Utils-and-Misc#proc_adminrs-aurelia-process-administration)).
-- **Stop:** `aurelia daemon stop [pid]` → `cmd_daemon_stop` (`src/app/commands/launch.rs:635`)
-  kills the matching daemon PID(s). `aurelia kill` (`cmd_kill`, `:615`) stops all aurelia
+- **Stop:** `aurelia daemon stop [pid]` → `cmd_daemon_stop` (`src/app/commands/launch.rs:961`)
+  kills the matching daemon PID(s). `aurelia kill` (`cmd_kill`, `:941`) stops all aurelia
   processes including the daemon.
 - **Self-restart on upgrade:** `watch_for_upgrade` polls the daemon's own binary `(mtime,
   len)` every 5 s; when it changes (an `aurelia` upgrade) the daemon exits **once idle**
@@ -279,7 +279,7 @@ loops accepting connections and spawning a `handle(stream)` task per connection:
    `crate::app::output::scoped(ctx, relay::scoped(relay, crate::app::run::run_argv(argv)))`.
    `run_argv` is the **same** entry point local execution uses, and `OutputCtx` routes its
    stdio into the socket. The `OutputCtx` also carries the client's `cwd` from the header,
-   so `absolutize_path_args` (`src/app/run.rs:251`) resolves relative path arguments
+   so `absolutize_path_args` (`src/app/run.rs:259`) resolves relative path arguments
    (`--library`, `--script`, `cloud sync --path`, `config game --prefix`, a `--proton` path, …) against the
    client's directory via `output::user_path` instead of the daemon's. The `Relay` (built by `output_relay` from the requester's `-v`
    count) sends the command's tracing events and a launched game's piped output to the same
@@ -358,7 +358,7 @@ Installs run *inside* the daemon as ordinary forwarded commands (`aurelia instal
 not in `must_run_locally`). The in-flight state is held in a process-global
 `active_installs()` registry in the daemon (`src/app/commands/common.rs:427`).
 `install list`/`install pause`/`install stop` (`cmd_install_list`, `cmd_install_pause`,
-`cmd_install_stop`, `src/app/commands/install/control.rs:96`, `:12`, `:7`), themselves
+`cmd_install_stop`, `src/app/commands/install/control.rs:97`, `:13`, `:8`), themselves
 forwarded into the same daemon process, read that
 registry, so they observe (and can abort, via an `Arc<AtomicBool>` abort signal) installs
 started by *other* CLI invocations.
@@ -420,19 +420,19 @@ The connection is split into read/write halves with the writer behind an
 
 **Cross-module interactions:**
 
-- `src/app/run.rs:150-185` (`async_main`): the dispatch gate that decides whether to become server, forward, or run
+- `src/app/run.rs:155-190` (`async_main`): the dispatch gate that decides whether to become server, forward, or run
   local. `must_run_locally` at `src/app/run.rs:61`.
-- `src/app/run.rs:194` (`run_argv`): the daemon's entry into the normal command code path.
-- `src/app/run.rs:251` (`absolutize_path_args`): resolves relative path arguments against
+- `src/app/run.rs:199` (`run_argv`): the daemon's entry into the normal command code path.
+- `src/app/run.rs:259` (`absolutize_path_args`): resolves relative path arguments against
   the client's `cwd` from the header (via `output::user_path`).
 - `src/app/commands/common.rs:62` (`restored_client`): branches on `in_daemon()` to return the
   shared client.
-- `src/app/commands/auth.rs:737` / `:767`: `login --health` / `--reconnect` call
+- `src/app/commands/auth.rs:760` / `:790`: `login --health` / `--reconnect` call
   `daemon::session_status()` / `daemon::force_reconnect()`.
 - `src/app/daemon/server.rs:12` uses `crate::app::output::{OutChunk, OutputCtx, Stream}` to capture
   and route the command's stdio over the socket.
-- `aurelia::compat::proc_admin::find_aurelia_processes()` (`src/app/commands/launch.rs:636`,
-  `:664`, and `restart_daemon` in `src/app/daemon/client.rs:116`): `daemon stop`/`list`,
+- `aurelia::compat::proc_admin::find_aurelia_processes()` (`src/app/commands/launch.rs:962`,
+  `:990`, and `restart_daemon` in `src/app/daemon/client.rs:116`): `daemon stop`/`list`,
   stale-daemon restart. The library function takes the daemon check as a closure
   (`is_daemon_argv`), since the clap tree lives in the binary.
 - `aurelia::compat::running::list()` and `commands::common::active_installs()`: read by
@@ -444,14 +444,14 @@ The connection is split into read/write halves with the writer behind an
 
 **Does `play` go through the daemon? Yes.** `aurelia play <app_id>` is an ordinary command
 and is **not** in `must_run_locally`, so under normal operation it is forwarded to (and runs
-inside) the daemon process (`src/app/run.rs:61-121`, `src/app/run.rs:169-185`). Only
+inside) the daemon process (`src/app/run.rs:61-121`, `src/app/run.rs:174-190`). Only
 `AURELIA_NO_DAEMON` and the local-only commands of §2.4 (interactive `login`,
 `kill`/`daemon stop|list`, the Steam-runtime GUI commands, …) run locally.
 
-**Where does the umu/game process get spawned?** `cmd_play` (`src/app/commands/launch.rs:249`)
+**Where does the umu/game process get spawned?** `cmd_play` (`src/app/commands/launch.rs:479`)
 calls `client.play_game(...)`, which spawns the runner child (umu / Proton / native) via the
 launch pipeline (`SpawnProcessStage`, `src/launch/stages/spawn_process.rs`) and then
-**blocks on `child.wait()`** until the game exits (`src/steam_client/launch.rs:512-582`).
+**blocks on `child.wait()`** until the game exits (`src/steam_client/launch.rs:623-695`).
 The wait runs on Tokio's blocking pool (`spawn_blocking`), so it doesn't stall the daemon's
 shared connection or other forwarded commands, and afterwards `play_game` keeps waiting
 while processes carrying the app id survive the spawned wrapper. On Windows a game that
@@ -463,11 +463,11 @@ thin client just relays "Launching … / Finished playing …" output and the ex
 actual game process is parented to the long-lived daemon, not the short-lived CLI process.
 
 **Interaction with the shared session:** the pre-launch update check/download
-(`check_for_updates` / `update_game`, `src/app/commands/launch.rs:403-445`) and any Steam Cloud
-sync-down/up around the session (`src/steam_client/launch.rs:464`, `:591`) run on the shared
+(`check_for_updates` / `update_game`, `src/app/commands/launch.rs:725-767`) and any Steam Cloud
+sync-down/up around the session (`src/steam_client/launch.rs:574`, `:705`) run on the shared
 authenticated `SteamClient` (`restored_client()` → `shared_restored_client()`), so a launch
 reuses the daemon's single logon rather than authenticating again. The launch is also
-recorded in the `running` registry (`record_launch`, `src/steam_client/launch.rs:536-563`)
+recorded in the `running` registry (`record_launch`, `src/steam_client/launch.rs:649-676`)
 so a *separate* `aurelia stop <app_id>` invocation, itself forwarded into the same daemon,
 can find and terminate the game while the daemon's `play` task is blocked on `wait()`.
 

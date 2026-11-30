@@ -7,6 +7,10 @@
   Diagnostics and progress are written to stderr, so stdout stays clean for piping into
   tools like `jq`. Errors are printed as a single JSON line with a machine-readable
   `type`, see [Exit codes & logging](Usage-Exit-Codes-and-Logging).
+- **Tables:** Since v0.4.0 every text-mode table is laid out like PowerShell's
+  `Format-Table`: Title-case headers (`AppId`, `Status`, `Name`, …) underlined with dashes,
+  numbers right-aligned, and a long last column wrapped to the terminal width with a hanging
+  indent. Scripts should parse `--json` instead of the table.
 - **`-v, --verbose`:** A global, repeatable flag that increases log verbosity. Logs are
   written to stderr.
 
@@ -102,13 +106,13 @@ Without a path, `--json` prints one line with:
 
 | Field | Contents |
 | --- | --- |
-| `name`, `version`, `os`, `arch` | The build. |
+| `name`, `version`, `codename`, `os`, `arch` | The build. `version` is the bare number (e.g. `0.4.1`) and `codename` the release codename (e.g. `Bell Gargoyle`), which `--version` prints after the number. |
 | `schema` | The `--json` contract version (also on every `result` line, see [Exit codes](Usage-Exit-Codes-and-Logging)). |
 | `global_flags` | Flags every command accepts (`--json`, `--verbose`). |
 | `commands` | Every visible command with its `flags`, `args` and nested `subcommands`. |
-| `events` | Every `event` name Aurelia can emit. |
+| `events` | Every `event` name Aurelia can emit, e.g. `confirmation_methods` ([`login --json`](Usage-Authentication#non-interactive---json-login-for-tooling)), `linux_runtime` and `platform_install` ([`play --json`](Usage-Launching#play)). |
 | `errors` | Every error `type` with its `exit_code` and `hint`. |
-| `features` | Behaviour flags don't reveal, e.g. `login.qr.stdin_control`, `login.qr.result_line`, `install.languages`, `play.shader_precache`, `result.schema`. |
+| `features` | Behaviour flags don't reveal, e.g. `login.qr.stdin_control`, `login.qr.result_line`, `install.languages`, `play.shader_precache`, `play.pinned_platform`, `play.umu_external`, `play.linux_runtime`, `result.schema`. |
 
 With a command path (`aurelia capabilities config game`) it describes that command: its
 `about` text, `args`, `subcommands` with their descriptions, and every flag with `long`,

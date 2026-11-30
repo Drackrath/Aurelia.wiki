@@ -12,15 +12,19 @@ value when run without one, and every subcommand honors `--json`.
 | [`presence`](#config-presence) | Steam presence for friends and chat. | `offline` |
 | [`language`](#config-language) (alias `lang`) | Default Steam API language. | unset (system locale, else `english`) |
 | [`persona-wait`](#config-persona-wait) | How long `user` waits for Steam's answer. | `30` seconds |
+| [`dlc-cache`](#config-dlc-cache) | How long `dlc` caches DLC lists and ownership. | `86400` / `3600` seconds |
 | [`country`](#config-country) (alias `cc`) | Default price country. | unset (system locale, else `US`) |
 | [`experimental`](#config-experimental) | Unlocks `login --openid` and `login --web-token`. | `false` |
 | [`steam-runtime-runner`](#config-steam-runtime-runner--steam-runtime-policy) | Wine/Proton runner of the Windows Steam runtime. | unset |
 | [`steam-runtime-policy`](#config-steam-runtime-runner--steam-runtime-policy) | Global Steam-integration policy for `play --steam`. | `auto` |
 | [`install-resume`](#config-install-resume) | Whether the daemon resumes interrupted installs. | `manual` |
+| [`platform-switch-install`](#config-platform-switch-install) | When a game switched to another platform downloads that build (Linux). | `play` |
 | [`download-limit`](#config-download-limit) | Global download limit in kbit/s. | `off` (no limit) |
 | [`shader-precache`](#config-shader-precache) | Vulkan shader pre-caching before `play` (Linux). | `auto` |
 | [`hide-uninstalled-launch-options`](#config-hide-uninstalled-launch-options) | Whether `launch-options` hides entries that aren't installed. | `on` |
 | [`anticheat-auto-install`](#config-anticheat-auto-install) | Whether `play` installs a missing Proton anti-cheat runtime. | `on` |
+| [`linux-runtime`](#config-linux-runtime) | Whether `play` runs games in a Steam Linux Runtime container. | `on` |
+| [`linux-runtime-auto-install`](#config-linux-runtime-auto-install) | Whether `play` installs a missing Steam Linux Runtime. | `on` |
 | [`cloud-sync`](#config-cloud-sync) | Whether `play` syncs Steam Cloud saves around a launch. | `on` |
 | [`proxy`](#config-proxy) | HTTP(S) proxy. | none (direct connection) |
 | [`game`](#config-game) | Per-game launch settings. | |
@@ -95,6 +99,29 @@ aurelia config persona-wait          # print the current wait
 aurelia config persona-wait 5        # give up after 5 seconds
 ```
 
+## `config dlc-cache`
+
+View or set how long [`dlc`](Usage-Library#dlc) keeps its
+[cached results](Usage-Library#dlc-cache), in seconds. Run with no option to print both
+values.
+
+```text
+aurelia config dlc-cache [--list <SECONDS>] [--owned <SECONDS>] [--json]
+```
+
+| Option | Description |
+| --- | --- |
+| `--list <SECONDS>` | How long a game's DLC list stays cached. Default `86400` (one day). |
+| `--owned <SECONDS>` | How long the account's DLC ownership stays cached. Default `3600` (one hour). A fresh DLC list always checks ownership again. |
+
+`0` means always fetch. The `--json` output is
+`{ "dlc_list_cache_secs": <n>, "dlc_owned_cache_secs": <n> }`.
+
+```bash
+aurelia config dlc-cache                          # print both cache times
+aurelia config dlc-cache --list 86400 --owned 0   # always check ownership live
+```
+
 ## `config install-resume`
 
 View or set whether the [session daemon](Usage-Session-Daemon) resumes interrupted installs
@@ -117,6 +144,31 @@ daemon start. A manual `install resume` resets the count. The `--json` output is
 ```bash
 aurelia config install-resume          # print the current setting
 aurelia config install-resume auto     # resume interrupted installs on daemon start
+```
+
+## `config platform-switch-install`
+
+View or set when a game switched to another platform with
+[`config game --platform`](#config-game) downloads that build. Linux only, since only there
+`play` enforces the [per-game platform](Usage-Launching#per-game-platform).
+
+```text
+aurelia config platform-switch-install [play|switch] [--json]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `play` (default) | The build downloads on the next `play`. |
+| `switch` | `config game --platform` downloads it right away, when the installed build is the other platform's. If that download fails, the platform stays saved and the command reports the error. |
+
+The download is a [platform switch](Usage-Installation-and-Maintenance#platform-switch),
+which reuses what both builds share. The `config game --json` output then has
+`"platform_installed": true`. The `--json` output of this command is
+`{ "platform_switch_install": "play"|"switch" }`.
+
+```bash
+aurelia config platform-switch-install          # print the current setting
+aurelia config platform-switch-install switch   # download when the platform is set
 ```
 
 ## `config language`
@@ -190,7 +242,8 @@ aurelia config experimental true      # allow login --openid / --web-token
 ## `config steam-runtime-runner` / `steam-runtime-policy`
 
 `steam-runtime-runner` sets the Wine/Proton runner that hosts the
-[Windows Steam runtime](Usage-Windows-Steam-Runtime). Pass an empty string to clear it.
+[Windows Steam runtime](Usage-Windows-Steam-Runtime) (Linux and macOS). Pass an empty string
+to clear it.
 `steam-runtime-policy` sets the global default
 [Steam integration policy](Usage-Windows-Steam-Runtime#steam-integration-policy) (`auto`,
 `on` or `off`, default `auto`) for games whose own policy is `auto`. Both are described on the
@@ -277,6 +330,45 @@ aurelia config anticheat-auto-install [on|off] [--json]
 A change applies to the next launch. The `--json` output is
 `{ "anticheat_auto_install": true|false }`.
 
+## `config linux-runtime`
+
+View or set whether [`play`](Usage-Launching#steam-linux-runtime) runs games in a
+**Steam Linux Runtime** container, like Steam. Linux only.
+
+```text
+aurelia config linux-runtime [on|off] [--json]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `on` (default) | Native games run in the runtime Steam picks for them (Steam Linux Runtime 1.0 unless Steam or you mapped another), and Proton runs in the runtime its `toolmanifest.vdf` requires. |
+| `off` | Everything runs on the host, except a native game with its own runtime set by [`config game --linux-runtime`](#config-game). |
+
+umu-launcher, luxtorpeda and in-Wine Steam launches are never wrapped. A change applies to
+the next launch. The `--json` output is `{ "linux_runtime": true|false }`.
+
+## `config linux-runtime-auto-install`
+
+View or set whether [`play`](Usage-Launching#steam-linux-runtime) installs a missing Steam
+Linux Runtime through Steam before the launch. Linux only.
+
+```text
+aurelia config linux-runtime-auto-install [on|off] [--json]
+```
+
+| Value | Meaning |
+| --- | --- |
+| `on` (default) | Download the runtime before the launch, like Steam. |
+| `off` | Never download. A game whose runtime is missing runs on the host, unless its runtime was picked with `config game --linux-runtime`, which fails the launch. Install a runtime yourself with `aurelia install <APP_ID>` (app ids on the [Launching](Usage-Launching#steam-linux-runtime) page). |
+
+A change applies to the next launch. The `--json` output is
+`{ "linux_runtime_auto_install": true|false }`.
+
+```bash
+aurelia config linux-runtime off               # no containers at all
+aurelia config linux-runtime-auto-install off  # never download a runtime
+```
+
 ## `config cloud-sync`
 
 View or set whether [`play`](Usage-Launching#play) syncs a game's Steam Cloud saves: down
@@ -328,19 +420,20 @@ aurelia config proxy --clear
 ## `config game`
 
 View or set a game's **per-game launch settings**: the Proton/Wine version it runs with,
-its platform target, its launch options, its Steam Cloud sync and its Wine prefix. Run with
-no flags to print the current settings.
+its platform target, its launch options, its Steam Cloud sync, its Wine prefix and its Steam
+Linux Runtime. Run with no flags to print the current settings.
 
 ```text
 aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--launch-options <LINE> | --no-launch-options]
-                    [--cloud-sync <auto|on|off>] [--prefix <DIR> | --no-prefix] [--json]
+                    [--cloud-sync <auto|on|off>] [--prefix <DIR> | --no-prefix]
+                    [--linux-runtime <auto|none|scout|soldier|sniper|steamrt4>] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
 | `-p, --proton <VERSION>` | Pin the Proton/Wine version for this game (a name from [`proton list`](Usage-Proton-and-Wine-Runtimes#proton-list)). Overrides the global default at launch. |
 | `-P, --clear-proton` | Remove the per-game version, so the game falls back to the [global default](Usage-Proton-and-Wine-Runtimes#proton-default). |
-| `-t, --platform <windows\|linux>` | Force the platform target. `windows` runs through Proton/Wine on Linux. |
+| `-t, --platform <windows\|linux>` | Force the platform target. `windows` runs through Proton/Wine on Linux. On Linux, `play` then runs only that build: a build Steam swapped for the other platform is installed again first (not with `--no-update`), and a missing one fails with `build_not_installed`. See [Per-game platform](Usage-Launching#per-game-platform) and [`platform-switch-install`](#config-platform-switch-install). |
 | `-T, --no-platform` | Clear the platform preference (back to auto-detection). |
 | `-n, --native-engine` | Route this game through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only, requires `aurelia luxtorpeda enable`). |
 | `-N, --no-native-engine` | Clear luxtorpeda routing, back to normal native/Proton selection. |
@@ -353,11 +446,13 @@ aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--la
 | `--cloud-sync <auto\|on\|off>` | Steam Cloud sync around `play` for this game. `auto` (the default) follows [`config cloud-sync`](#config-cloud-sync), `on` and `off` override it. |
 | `--prefix <DIR>` | Keep this game's Proton/Wine data in `DIR` instead of the library's `steamapps/compatdata/<APP_ID>` folder (see [Custom prefix](#custom-prefix) below). |
 | `--no-prefix` | Go back to Steam's `compatdata` folder. |
+| `--linux-runtime <RUNTIME>` | [Steam Linux Runtime](Usage-Launching#steam-linux-runtime) container for this game: `auto` (what Steam would use, the default), `none` (run on the host), or `scout` (1.0), `soldier` (2.0), `sniper` (3.0), `steamrt4` (4.0). For Proton games only `none` changes anything, since Proton picks its own runtime. |
 | `--clear` | Reset **all** of this game's per-game settings to defaults. |
 
-On Windows, the Linux-only settings (`--proton`, `--platform linux`, `--native-engine`,
+On Windows and macOS, the Linux-only settings (`--proton`, `--platform linux`, `--native-engine`,
 `--umu`, `--steam-runtime on`, `--steam-prefix-mode`, `--prefix`) are still saved, since a config may be
-shared with a Linux machine, but a note says they only take effect on Linux.
+shared with a Linux machine, but a note says they only take effect on Linux. `--linux-runtime`
+is saved silently and has no effect off Linux.
 
 `aurelia config clear-games [-y]` resets the per-game settings of **every** game (`-y, --yes`
 skips the confirmation).
@@ -366,10 +461,15 @@ At launch, the Proton version is resolved in this order: an explicit `play --pro
 this per-game version → the global default (only when the game targets Windows). The
 `--json` output is `{ "app_id", "forced_proton_version", "platform_preference", "runner",
 "launch_script", "steam_runtime_policy", "steam_prefix_mode", "launch_options", "cloud_sync",
-"cloud_sync_effective", "prefix_dir", "wine_prefix" }`. `cloud_sync` is the per-game override
+"cloud_sync_effective", "prefix_dir", "wine_prefix", "platform_installed", "linux_runtime",
+"linux_runtime_effective" }`. `cloud_sync` is the per-game override
 (`true`, `false`, or `null` for `auto`) and `cloud_sync_effective` what `play` will do.
 `prefix_dir` is the custom folder (`null` when unset) and `wine_prefix` the Wine prefix the
-game ends up with either way.
+game ends up with either way. `platform_installed` is `true` when this call downloaded the
+build for a new `--platform` (see
+[`platform-switch-install`](#config-platform-switch-install)). `linux_runtime` is the
+per-game choice and `linux_runtime_effective` the runtime a native launch would use
+(`scout`, `soldier`, `sniper`, `steamrt4`, or `none` for the host, always `none` off Linux).
 
 ### Custom prefix
 
@@ -394,4 +494,5 @@ aurelia config game 1245620 --launch-options "gamemoderun %command% -novid"
 aurelia config game 1245620 --cloud-sync off         # never sync this game's saves on play
 aurelia config game 1245620 --prefix ~/Games/Prefixes/Elden
 aurelia config game 1245620 --no-prefix              # back to compatdata
+aurelia config game 70 --linux-runtime none          # run on the host, outside the container
 ```

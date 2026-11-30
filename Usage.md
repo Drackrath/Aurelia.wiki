@@ -8,9 +8,10 @@ aurelia <COMMAND> [OPTIONS]
 ```
 
 Run `aurelia --help` for a summary, or `aurelia <COMMAND> --help` for the options
-of a specific command. `--version` prints the build version.
+of a specific command. `--version` prints the build version and its release codename, e.g.
+`0.4.1 Bell Gargoyle`.
 
-This reference matches **v0.3.1**.
+This reference matches **v0.4.1** ("Bell Gargoyle").
 
 ## Contents
 
@@ -27,6 +28,7 @@ sub-bullets below jump straight to a command.
   - [`account`](Usage-Library#account)
   - [`info`](Usage-Library#info)
   - [`dlc`](Usage-Library#dlc)
+  - [DLC cache](Usage-Library#dlc-cache)
   - [`drm`](Usage-Library#drm)
   - [`achievements`](Usage-Library#achievements)
   - [`image`](Usage-Library#image)
@@ -48,6 +50,7 @@ sub-bullets below jump straight to a command.
   - [`collections push` / `sync`](Usage-Collections#collections-push--sync)
 - [Installation & maintenance](Usage-Installation-and-Maintenance)
   - [`install`](Usage-Installation-and-Maintenance#install)
+  - [Platform switch](Usage-Installation-and-Maintenance#platform-switch)
   - [Install backlog](Usage-Installation-and-Maintenance#install-backlog)
   - [`install list`](Usage-Installation-and-Maintenance#install-list)
   - [`install pause` / `install stop`](Usage-Installation-and-Maintenance#install-pause--install-stop)
@@ -70,6 +73,8 @@ sub-bullets below jump straight to a command.
   - [`launch-targets`](Usage-Launching#launch-targets)
   - [`running`](Usage-Launching#running)
   - [`stop`](Usage-Launching#stop)
+  - [Steam Linux Runtime](Usage-Launching#steam-linux-runtime)
+  - [Per-game platform](Usage-Launching#per-game-platform)
 - [Depots & branches](Usage-Depots-and-Branches)
   - [`branches`](Usage-Depots-and-Branches#branches)
   - [`set-branch`](Usage-Depots-and-Branches#set-branch)
@@ -117,7 +122,9 @@ sub-bullets below jump straight to a command.
   - [`config protons`](Usage-Configuration#config-protons)
   - [`config presence`](Usage-Configuration#config-presence)
   - [`config persona-wait`](Usage-Configuration#config-persona-wait)
+  - [`config dlc-cache`](Usage-Configuration#config-dlc-cache)
   - [`config install-resume`](Usage-Configuration#config-install-resume)
+  - [`config platform-switch-install`](Usage-Configuration#config-platform-switch-install)
   - [`config language`](Usage-Configuration#config-language)
   - [`config country`](Usage-Configuration#config-country)
   - [`config experimental`](Usage-Configuration#config-experimental)
@@ -126,6 +133,8 @@ sub-bullets below jump straight to a command.
   - [`config shader-precache`](Usage-Configuration#config-shader-precache)
   - [`config hide-uninstalled-launch-options`](Usage-Configuration#config-hide-uninstalled-launch-options)
   - [`config anticheat-auto-install`](Usage-Configuration#config-anticheat-auto-install)
+  - [`config linux-runtime`](Usage-Configuration#config-linux-runtime)
+  - [`config linux-runtime-auto-install`](Usage-Configuration#config-linux-runtime-auto-install)
   - [`config cloud-sync`](Usage-Configuration#config-cloud-sync)
   - [`config proxy`](Usage-Configuration#config-proxy)
   - [`config game`](Usage-Configuration#config-game)
@@ -140,6 +149,7 @@ sub-bullets below jump straight to a command.
   - [Steam integration policy](Usage-Windows-Steam-Runtime#steam-integration-policy)
   - [`steam-runtime install` / `repair` / `uninstall` / `login` / `stop` / `status`](Usage-Windows-Steam-Runtime)
   - [Runtime authentication](Usage-Windows-Steam-Runtime#runtime-authentication)
+  - [macOS](Usage-Windows-Steam-Runtime#macos)
 - [Luxtorpeda native-engine plugin](Usage-Luxtorpeda-Plugin)
 - [umu-launcher plugin](Usage-umu-launcher-Plugin)
 - [Launch scripts](Usage-Launch-Scripts)

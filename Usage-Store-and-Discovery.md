@@ -27,7 +27,7 @@ then the system locale, then `english`.
 ### Listing tables
 
 [`search`](#search), [`deals`](#deals) and [`similar`](#similar) print the same table:
-`APPID`, `PRICE`, `DISCOUNT`, `ENDS` (discount end date) and `NAME`, with the app type in
+`AppId`, `Price`, `Discount`, `Ends` (discount end date) and `Name`, with the app type in
 brackets for anything that is not a game (e.g. `[DLC]`). Their `--json` rows are
 `{ "app_id", "name", "type", "is_free", "price", "price_cents", "original_price",
 "discount_pct", "discount_end_date", "release_date", "platforms", "reviews", "country" }`.
@@ -145,7 +145,7 @@ Store-wide sales and events currently running in a region. Requires a session.
 aurelia events [-c <CC>] [--json]
 ```
 
-The table shows `TYPE` (e.g. `WeekendDeal`), `START`, `END` and `TITLE`, with the
+The table shows `Type` (e.g. `WeekendDeal`), `Start`, `End` and `Title`, with the
 associated app or publisher in brackets. The `--json` output is `{ "country", "events": [ {
 "gid", "title", "kind", "start", "end", "associated_id", "associated_name",
 "countries_allowed", "countries_denied" } ] }`.

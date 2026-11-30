@@ -8,13 +8,13 @@ These tests are the contract that any new runner (notably a **umu** runner) must
 
 Most tests use `tempfile::tempdir()` to fabricate on-disk layouts (Proton runner trees, Wine prefixes, Steam libraries) and assert on the resulting data structures or written files. Tests touching the async pipeline use `#[tokio::test]`.
 
-A second group drives the **real binary** as a subprocess (`env!("CARGO_BIN_EXE_aurelia")`) against a throwaway config directory: `cli_json_shapes.rs`, `config_game_prefix.rs`, `config_game_steam_runtime.rs`, `config_load_errors.rs`, `config_steam_runtime_runner.rs`, `login_warning.rs` and `session_encryption.rs`. Each sets `AURELIA_CONFIG_DIR` to a temp dir and `AURELIA_NO_DAEMON=1`, so the command neither forwards to a session daemon nor touches the user's config. None of them contacts Steam: they stop at config/session errors before any network call. `session_encryption.rs` additionally holds a Unix-only `daemon_e2e` module that spawns `aurelia daemon` with `AURELIA_DAEMON_SOCKET` pointing into the temp dir, waits for its socket and identity marker, and kills it on drop.
+A second group drives the **real binary** as a subprocess (`env!("CARGO_BIN_EXE_aurelia")`) against a throwaway config directory: `cli_json_shapes.rs`, `config_game_linux_runtime.rs`, `config_game_prefix.rs`, `config_game_steam_runtime.rs`, `config_load_errors.rs`, `config_steam_runtime_runner.rs`, `login_warning.rs` and `session_encryption.rs`. Each sets `AURELIA_CONFIG_DIR` to a temp dir and `AURELIA_NO_DAEMON=1`, so the command neither forwards to a session daemon nor touches the user's config. None of them contacts Steam: they stop at config/session errors before any network call. `session_encryption.rs` additionally holds a Unix-only `daemon_e2e` module that spawns `aurelia daemon` with `AURELIA_DAEMON_SOCKET` pointing into the temp dir, waits for its socket and identity marker, and kills it on drop.
 
 Files are prefixed by area (`cli_*`, `compat_*`, `config_*`, `launch_*`). Helpers shared between them live in `tests/common/mod.rs`, pulled in with `mod common;`: `aurelia(config_dir, args)` runs the binary with `AURELIA_CONFIG_DIR` and `AURELIA_NO_DAEMON=1` set, `stderr` and `out` turn captured output into text, and `json_path` / `vdf_path` escape a path for a JSON or VDF fixture so the fixtures also work with Windows backslashes.
 
 Two snapshot files live in `tests/snapshots/`: `cli_json_shapes.txt` (checked by `tests/cli_json_shapes.rs`) and `cli_help.txt` (every `--help` text, checked by the unit test `cli_help_matches_snapshot` in `src/app/run/tests/snapshots.rs`). Running the tests with `AURELIA_UPDATE_SNAPSHOTS` set rewrites them instead of comparing. `.gitattributes` keeps them LF so the byte-for-byte comparison holds on Windows checkouts.
 
-The suite passes on Linux and Windows. `tests/launch_symlink_deployment.rs` is `#![cfg(unix)]` and the `daemon_e2e` module is `#[cfg(unix)]`. The rest runs on both.
+The suite passes on Linux, Windows and (since v0.4.0) macOS. `tests/launch_symlink_deployment.rs` is `#![cfg(unix)]` and the `daemon_e2e` module is `#[cfg(unix)]`. The rest runs on both.
 
 Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see [Section 5](#5-in-crate-unit-test-modules)). CI runs everything on each push and pull request (see [Section 6](#6-ci-checks)).
 
@@ -39,7 +39,7 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 - `test_arch_specific_resolution_excludes_64bit_for_32bit_game` (`:104`): a 32-bit game never resolves a 64-bit component directory (neither the `x86_64-windows` arch subdir nor a legacy `lib64` dir).
 
 ### `tests/compat_runner_root.rs`
-**Subsystem:** runner root inference (`derive_runner_root`, `src/core/runner.rs:498`).
+**Subsystem:** runner root inference (`derive_runner_root`, `src/core/runner.rs:497`).
 
 - `test_derive_runner_root_from_wine_bin` (`:6`): a `bin/wine` path resolves to the runner root (two levels up).
 - `test_derive_runner_root_from_proton_script` (`:18`): a top-level `proton` script resolves to its directory.
@@ -51,6 +51,11 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 - Runner resolution for the installer (`:46`–`:146`): a Proton tree resolves to its bundled bare `files/bin/wine64` rather than `proton run`, while `build_runner_command` still yields `proton run` for games. Bare Wine trees and absolute wine paths are accepted; empty, unknown or non-Wine runners fail with an actionable error.
 - `SteamSetup.exe` cache validation (`:175`–`:199`): a PE file is accepted; an HTML error page, a truncated download, an empty or a missing file are rejected.
 - `steam.exe` lookup in the prefix (`:221`–`:233`), the unset-runner message (`:247`) and the quiet fuzzy resolver (`:255`–`:275`).
+
+### `tests/config_game_linux_runtime.rs`
+**Subsystem:** `config game <appid> --linux-runtime` (binary-driven, v0.4.1).
+
+- `effective_runtime_matches_the_host` (`:10`): `--json config game 570 --linux-runtime sniper` stores `linux_runtime: "sniper"` and reports `linux_runtime_effective` as `sniper` on Linux and `none` elsewhere (containers are Linux-only).
 
 ### `tests/config_game_prefix.rs`
 **Subsystem:** the per-game custom Wine prefix setter, `config game <appid> --prefix DIR` / `--no-prefix` (binary-driven).
@@ -77,13 +82,13 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 ### `tests/config_path_resolution.rs`
 **Subsystem:** Steam executable/install-dir path resolution & sanitisation (`src/steam_client/process.rs`, `src/steam_client/mod.rs`).
 
-- `test_batman_path_resolution` (`:9`): builds a fake Steam library (manifest + nested `Win32/BatmanOrigins.exe`), deliberately corrupts `install_path`, then calls `internal_legacy_launch_adhoc` (`src/steam_client/process.rs:598`) and asserts the resolver still *finds* the exe (failure must not be "not found").
-- `test_colon_preservation_on_linux` (`:89`): `sanitize_install_dir` (`src/steam_client/mod.rs:199`) preserves `:` on Linux (sanitises on Windows). For an unknown id, `resolve_install_game_info` (`src/steam_client/manifests.rs:212`) returns the display name `App <id>` and no PICS `installdir`.
+- `test_batman_path_resolution` (`:9`): builds a fake Steam library (manifest + nested `Win32/BatmanOrigins.exe`), deliberately corrupts `install_path`, then calls `internal_legacy_launch_adhoc` (`src/steam_client/process.rs:722`) and asserts the resolver still *finds* the exe (failure must not be "not found").
+- `test_colon_preservation_on_linux` (`:89`): `sanitize_install_dir` (`src/steam_client/mod.rs:207`) preserves `:` on Linux (sanitises on Windows). For an unknown id, `resolve_install_game_info` (`src/steam_client/manifests.rs:235`) returns the display name `App <id>` and no PICS `installdir`.
 
 ### `tests/config_steam_runtime_runner.rs`
 **Subsystem:** the `config steam-runtime-runner` setter (binary-driven).
 
-- `setting_an_installed_runner_persists_and_reports_resolved_wine` (`:36`), `setting_an_uninstalled_runner_saves_but_warns_cleanly` (`:55`), `viewing_when_unset_explains_how_to_set_it` (`:79`), `empty_value_clears_the_runner` (`:90`), `install_without_a_runner_gives_actionable_guidance` (`:106`).
+- `setting_an_installed_runner_persists_and_reports_resolved_wine` (`:36`), `setting_an_uninstalled_runner_saves_but_warns_cleanly` (`:55`), `viewing_when_unset_explains_how_to_set_it` (`:79`), `empty_value_clears_the_runner` (`:90`), `install_without_a_runner_gives_actionable_guidance` (`:106`; on Linux and macOS it names `aurelia proton list` and `config steam-runtime-runner`, elsewhere the "only supported on Linux and macOS" error comes first).
 
 ### `tests/launch_dll_overrides.rs`
 **Subsystem:** `WINEDLLOVERRIDES` string construction (`build_dll_overrides`, `src/core/dll_overrides.rs:125`, called with a `DllOverrideInputs` struct).
@@ -163,12 +168,13 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 | --- | --- | --- |
 | `cli_json_shapes.rs` | Offline `--json` output shapes, bare-array library cache | `src/app/commands/`, `tests/snapshots/cli_json_shapes.txt` |
 | `compat_discovery.rs` | Runner component discovery & version parsing | `src/core/components.rs:40`, `:361` |
-| `compat_runner_root.rs` | Runner root inference | `src/core/runner.rs:498` |
+| `compat_runner_root.rs` | Runner root inference | `src/core/runner.rs:497` |
 | `compat_steam_runtime_install.rs` | Steam runtime installer runner + setup cache | `src/core/runner.rs`, `src/core/steam_host.rs`, `src/launch/` (`is_valid_setup_exe`) |
+| `config_game_linux_runtime.rs` | `config game --linux-runtime` | `src/app/commands/config.rs`, `src/launch/linux_runtime.rs` |
 | `config_game_prefix.rs` | `config game --prefix` / `--no-prefix` | `src/app/commands/config.rs`, `src/core/paths.rs` |
 | `config_game_steam_runtime.rs` | `config game --steam-runtime`, `--launch-options`, `user_apps.json` hardening | `src/app/commands/config.rs`, `src/core/config.rs` |
 | `config_load_errors.rs` | Corrupt vs missing `config.json` | `src/core/config.rs` |
-| `config_path_resolution.rs` | Steam exe/install-dir resolution & sanitisation | `src/steam_client/process.rs:598`, `src/steam_client/mod.rs:199` |
+| `config_path_resolution.rs` | Steam exe/install-dir resolution & sanitisation | `src/steam_client/process.rs:722`, `src/steam_client/mod.rs:207` |
 | `config_steam_runtime_runner.rs` | `config steam-runtime-runner` setter | `src/app/commands/config.rs` |
 | `launch_dll_overrides.rs` | `WINEDLLOVERRIDES` construction | `src/core/dll_overrides.rs:125` |
 | `launch_dll_resolution.rs` | DLL provider resolution + report | `src/launch/dll_provider_resolver.rs:103` |
@@ -185,11 +191,11 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 
 ## 4. umu Integration Notes
 
-The umu integration landed as a wrapper rather than a separate `impl Runner`: `ResolveComponentsStage` (`wants_umu`, `src/launch/stages/resolve_components.rs`) sets `ctx.use_umu` and `ctx.umu_run`, and `WineTkgRunner` (`src/launch/runners/wine_tkg/mod.rs`) then spawns through `umu-run` instead of Proton directly. The `Runner` trait (`src/launch/runners/runner.rs:105`) is implemented by `LuxtorpedaRunner`, `WineTkgRunner` and the private `NativeRunner` in `src/launch/stages/resolve_components.rs`, plugged into the pipeline via `ctx.runner`. The following existing tests bound umu's behaviour:
+The umu integration landed as a wrapper rather than a separate `impl Runner`: `ResolveComponentsStage` (`wants_umu`, `src/launch/stages/resolve_components.rs`) sets `ctx.use_umu` and `ctx.umu_run`, and `WineTkgRunner` (`src/launch/runners/wine_tkg/mod.rs`) then spawns through `umu-run` instead of Proton directly. The `Runner` trait (`src/launch/runners/runner.rs:94`) is implemented by `LuxtorpedaRunner`, `WineTkgRunner` and the private `NativeRunner` in `src/launch/stages/resolve_components.rs`, plugged into the pipeline via `ctx.runner`. The following existing tests bound umu's behaviour:
 
 ### Tests that would be directly affected / must stay green
 
-- **`compat_runner_root.rs`**: `derive_runner_root` (`src/core/runner.rs:498`) currently understands `bin/wine` and top-level `proton` scripts. umu invokes Proton through `umu-run`, so the runner-root passed downstream may be a umu launcher path rather than a `proton` script. If umu changes how the root is derived, add a `test_derive_runner_root_from_umu_*` case here mirroring the existing three.
+- **`compat_runner_root.rs`**: `derive_runner_root` (`src/core/runner.rs:497`) currently understands `bin/wine` and top-level `proton` scripts. umu invokes Proton through `umu-run`, so the runner-root passed downstream may be a umu launcher path rather than a `proton` script. If umu changes how the root is derived, add a `test_derive_runner_root_from_umu_*` case here mirroring the existing three.
 
 - **`launch_staged_failure.rs`**: these assert the staged failure contract (`ResolveGame` → `ResolveProfile` → `SpawnProcess`, with `stage_name` / `LaunchErrorKind`). A umu runner must produce the *same* error semantics from `SpawnProcessStage`. Adding a umu runner that returns a different error kind would break `test_stage_execution_failure_adhoc` (`:58`). Keep it within `Process | Environment | GameData`.
 
@@ -213,7 +219,7 @@ The umu integration landed as a wrapper rather than a separate `impl Runner`: `R
 
 ## 5. In-crate unit test modules
 
-Unit tests are not inline. A module `foo.rs` (or `foo/mod.rs`) ends with `#[cfg(test)] mod tests;`, and the tests sit in `foo/tests/`: a `mod.rs` that lists the topics, plus one `<topic>.rs` file per topic. `CONTRIBUTING.md` states the layout; its purpose is to keep source files small. There are 72 such `tests/` directories under `src/`. The larger ones are `src/steam_client/tests/` (17 topic files, from `achievements.rs` to `ufs.rs`), `src/library/cloud_sync/tests/` (6), `src/core/paths/tests/` (5) and `src/app/run/tests/` (4).
+Unit tests are not inline. A module `foo.rs` (or `foo/mod.rs`) ends with `#[cfg(test)] mod tests;`, and the tests sit in `foo/tests/`: a `mod.rs` that lists the topics, plus one `<topic>.rs` file per topic. `CONTRIBUTING.md` states the layout; its purpose is to keep source files small. There are 78 such `tests/` directories under `src/`. The larger ones are `src/steam_client/tests/` (20 topic files, from `achievements.rs` to `ufs.rs`, plus binary package fixtures in `fixtures/`), `src/library/cloud_sync/tests/` (6), `src/core/paths/tests/` (5) and `src/app/run/tests/` (4).
 
 Shared helpers are in `src/test_support.rs` (compiled only under `cfg(test)`): `ENV_LOCK`, a process-wide mutex for tests that change environment variables; `EnvGuard::set`, which takes that lock, sets or unsets the given variables and restores them on drop; `write_libraryfolders`, which writes a `steamapps/libraryfolders.vdf` listing the given libraries; and `make_exec`, which creates an executable shell stub.
 
@@ -245,6 +251,27 @@ The modules added since v0.2.0:
 | `src/steam_client/depots/tests/shared.rs` | Shared-install depot resolved through its owner app, error names the owner app | `dd813e2` |
 | `src/steam_client/depot_files/tests/failures.rs` | Depot file download: disk full and other local IO errors stop, network errors try the next pool | `dd813e2` |
 | `src/app/commands/depot/tests/format.rs` | `depots files` entry lines and JSON (`sha1`, chunks) | `dcb20d8` |
+| `src/core/models/tests/depot_platform.rs` | `DepotPlatform::ALL` lists every platform once (macOS included), names round-trip | `3e4d068` |
+| `src/app/commands/install/tests/auto_select.rs` | Platform auto-selection per host (macOS depots on macOS) | `fd84ee7` |
+| `src/app/commands/library/tests/installed_platform.rs` | Installed platform from the install dir (`.app` bundle, `.exe`, neither) | `414b82c` |
+| `src/steam_client/tests/launch_command.rs` | `LaunchInfo::command`: install-relative paths, leading separators, `workingdir` else install dir | `47b66b8` |
+| `src/launch/stages/resolve_components/tests/app_bundle.rs` | macOS `.app` bundles run their `CFBundleExecutable` | `8f6ebac` |
+| `src/core/steam_host/tests/detection.rs` | Running Steam on macOS (`steam_osx` of this user only) | `6a3cfd9` |
+| `src/compat/running/tests/app_processes.rs`, `src/compat/proc_admin/tests/tree.rs` | A process carrying the app id is found; a process tree includes its spawned child (shared by the `/proc` and macOS process-list paths) | `647f64f` |
+| `src/core/steam_host/tests/exit_sync.rs` | Waiting for Steam's own exit cloud upload from its logs | `a6d88e8` |
+| `src/steam_client/tests/licence_list.rs` | Licence list: inactive and borrowed licences, fingerprint, package app ids (fixtures `package-660700.bin`, `package-799655.bin`), family DLC rule | `c6d295d` |
+| `src/core/config/tests/dlc_cache.rs` | DLC cache refresh rules, account and licence binding, throttling pause | `0364890` |
+| `src/app/commands/info/tests/dlc.rs` | Retired DLC hidden unless owned, installed, disabled or `--all`; DLC image URLs | `89f9f85` |
+| `src/core/config/tests/art_cache.rs`, `src/app/commands/library/tests/art.rs` | Library art cache staleness and layout version, hashed art URLs, app types and store status labels | `3963d71` |
+| `src/library/tests/install_dir.rs` | Installs under `steamapps/music/` | `4c506f3` |
+| `src/app/output/tests/table.rs` | `Table` layout and last-column wrapping | `ab6b352` |
+| `src/core/version/tests/display.rs` | `--version` text: number and codename | `698d948` |
+| `src/app/commands/auth/tests/confirmation.rs` | `confirmation_methods` event of `login --json` | `1523be6` |
+| `src/steam_client/tests/platform_switch.rs` | Reusing the installed build in a platform switch: links, rebuilds from old chunks, free-space refusal | `ae82572` |
+| `src/compat/mapping/tests/edit.rs`, `src/app/commands/install/tests/windows_build.rs` | Adding and removing a `CompatToolMapping` entry in `config.vdf` text; when an install sets or removes the Steam Play tool | `1d4a969` |
+| `src/library/relocate/tests/plan.rs` | Move planning: where the Proton prefix goes (symlink-less libraries, main library, custom prefix), refused destinations, rollback of a failed step, duplicates and `--unify` | `8ba1223` |
+| `src/compat/umu/tests/external.rs` | External `umu-run` under any name, `PATH` lookup, `parse_env` | `7efa130` |
+| `src/launch/linux_runtime/tests/picks.rs`, `src/launch/stages/linux_runtime/tests/stages.rs` | Steam Linux Runtime picks (tool names, Steam's mappings, Proton `toolmanifest.vdf`), location, command wrapping, stage skips | `1040485` |
 
 Tests that existed before the move now sit in `src/app/run/tests/` (`parse.rs`: path absolutizing, `config download-limit`, `config anticheat-auto-install`; `snapshots.rs`: the `--help` snapshot and the `launch-targets` / `launch-options` JSON shapes), `src/core/config/tests/round_trip.rs` (Steam root by newest sign-in, config fields), `src/steam_client/tests/` (install-dir choice, HTTPS content servers, UFS overrides, Guard-code reader), `src/library/cloud_sync/tests/` (unzip caps, transfer retry, UFS root overrides), `src/library/collections/tests/merge.rs` (pending edits, legacy migration, push guard), `src/app/commands/common/tests/ops.rs` (Steam restart after guarded operations, push guard), `src/app/daemon/tests/session_restore.rs`, `src/compat/proc_admin/tests/names.rs` (clap-parsed daemon detection), `src/compat/proton/tests/releases.rs`, `src/core/runner/tests/resolve.rs` (runners across all Steam libraries) and `src/launch/runners/wine_tkg/tests/build_env.rs` (DLL override merging, `compatdata` in the game's library).
 
@@ -257,8 +284,8 @@ Tests that existed before the move now sit in `src/app/run/tests/` (`parse.rs`: 
 | Job | Runs on | Command |
 | --- | --- | --- |
 | `fmt` | Ubuntu | `cargo fmt --all -- --check` |
-| `clippy` | Ubuntu, Windows | `cargo clippy --all-targets -- -D warnings`. On Linux it also fails if `too_many_arguments` appears anywhere in `src`, `tests` or `build.rs` (the lint is denied in `Cargo.toml`) |
-| `test` | Ubuntu, Windows | `cargo test --no-fail-fast` |
+| `clippy` | Ubuntu, Windows, macOS | `cargo clippy --all-targets -- -D warnings`. On Linux it also fails if `too_many_arguments` appears anywhere in `src`, `tests` or `build.rs` (the lint is denied in `Cargo.toml`) |
+| `test` | Ubuntu, Windows, macOS | `cargo test --no-fail-fast` |
 | `doc` | Ubuntu | `cargo doc --no-deps` with `RUSTDOCFLAGS=-D warnings` |
 | `typos` | Ubuntu | `crate-ci/typos` spell check, configured by `.typos.toml` |
 

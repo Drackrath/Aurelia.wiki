@@ -159,8 +159,12 @@ NDJSON lines on stdout/stdin:
 - **Password:** `aurelia login --json -u <user> -p <pass>`. The first line emitted is
   always `{"event":"awaiting_confirmation","message":"…"}`, sent **before** the login
   attempt blocks, so the driver can immediately tell the user to approve the sign-in on
-  their device (otherwise nothing prints until the attempt completes or times out). Then,
-  if Steam needs a Guard code, a `{"event":"guard_required","type":"email"|"device"}` line
+  their device (otherwise nothing prints until the attempt completes or times out). When
+  Steam answers with the confirmation methods it allows for the account, a
+  `{"event":"confirmation_methods","methods":[…]}` line lists them, using the same names as
+  `guard_required`'s `type` (`email`, `device`, `device_confirmation`), so the driver can tell
+  a code prompt from an app approval while the attempt still waits. Then, if Steam needs a
+  Guard code, a `{"event":"guard_required","type":"email"|"device"}` line
   follows. Write the code as a single line to the process's **stdin** and login retries.
   Accounts that use mobile-app approval instead emit
   `{"event":"guard_required","type":"device_confirmation"}`.
@@ -196,6 +200,7 @@ The complete NDJSON event sequence a driver may observe, in order:
 | Event line | When | Driver action |
 | --- | --- | --- |
 | `{"event":"awaiting_confirmation","message":"…"}` | Immediately, on password login, before the attempt blocks. | Show the message. Prompt the user to approve on their device if asked. |
+| `{"event":"confirmation_methods","methods":["email"\|"device"\|"device_confirmation",…]}` | Password login, once Steam names the confirmation methods it allows (new in v0.4.0). | Show the matching prompt: a code field for `email`/`device`, an "approve in the app" note for `device_confirmation`. |
 | `{"event":"qr_challenge","url":"…"}` | QR login, re-emitted on each code rotation. | Render `url` as a QR code and wait. |
 | `{"event":"openid_challenge","url":"…"}` | OpenID identity check, once at the start. | Open `url` in a browser. The user signs in on the Steam page. |
 | `{"event":"web_token_required","url":"…"}` | `--web-token` without a value. | Fetch `url` with the signed-in browser/webview session, write the JSON as one line to the child's **stdin**. |

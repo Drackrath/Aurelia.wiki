@@ -18,7 +18,8 @@ nothing is updated or spawned. Files on disk, such as an appmanifest's `LastOwne
 taken as proof of a licence.
 
 ```text
-aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] [-n | -u] [-x <PATH> | -X] [--launch-option <ID>] [-N] [-k] [-L <SECS>]
+aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] [-n | -u] [--umu-run <PATH>] [--umu-env <KEY=VALUE>]...
+             [-x <PATH> | -X] [--launch-option <ID>] [-N] [-k] [-L <SECS>]
 ```
 
 | Option | Description |
@@ -26,16 +27,18 @@ aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] 
 | `-p, --proton <PROTON>` | Force a specific Proton/Wine runner (Linux only). Implies a Windows target. |
 | `-w, --windows` | Run the Windows executable directly with no Proton/Wine layer. **Windows hosts only**: rejected on Linux, where a Windows `.exe` can't be run natively. |
 | `-s, --steam` | Launch with real Steam integration so Steamworks/DRM work. Prefers the host Steam client (Proton's `lsteamclient` bridge, started silently if not running). When no host Steam is installed it falls back to the [Windows Steam runtime](Usage-Windows-Steam-Runtime) inside Wine. Without it, the game runs standalone. Implied for Family-Shared games, which require Steam to authorise the borrowed licence. The host-vs-in-Wine choice is configurable, see [`config steam-runtime-policy`](Usage-Windows-Steam-Runtime). |
-| `-t, --platform <PLATFORM>` | Run this installed build for this launch: `linux` (native) or `windows` (via Proton on Linux), overriding auto-detection. See [`launch-targets`](#launch-targets). `linux` can't be combined with `--proton`. |
-| `-m, --steam-mode <STEAM_MODE>` | Steam integration for a Windows build, for this launch only: `runtime` (in-Wine Steam), `host` (bridge to host Steam) or `none` (standalone). Overrides the configured [Steam-runtime policy](Usage-Windows-Steam-Runtime#steam-integration-policy). `host` implies `--steam`, `none` turns it off. |
+| `-t, --platform <PLATFORM>` | Run this installed build for this launch: `linux` (native) or `windows` (via Proton on Linux, via the in-Wine Steam on macOS), overriding auto-detection and the [per-game platform](#per-game-platform). See [`launch-targets`](#launch-targets). `linux` can't be combined with `--proton`. `windows` for a game with no Windows build installed fails with error type `build_not_installed` (exit code 88) instead of falling back to the Linux build. |
+| `-m, --steam-mode <STEAM_MODE>` | Steam integration for a Windows build, for this launch only: `runtime` (in-Wine Steam), `host` (bridge to host Steam) or `none` (standalone). Overrides the configured [Steam-runtime policy](Usage-Windows-Steam-Runtime#steam-integration-policy). `host` implies `--steam`, `none` turns it off. On macOS only `runtime` is accepted. |
 | `-n, --native-engine` | Route this launch through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only). Installs the plugin on first use. Conflicts with `--proton`/`--windows`. |
 | `-u, --umu` | Wrap this launch through the [umu-launcher](Usage-umu-launcher-Plugin) plugin (Proton via `umu-run`, Linux only). Installs the plugin on first use. Combine with `--proton` to pick the Proton build umu runs. Conflicts with `--windows`/`--native-engine`. |
+| `--umu-run <PATH>` | Run this launch through an existing umu-launcher, such as Heroic's: the executable (under any name) or a directory holding `umu-run`. Implies `--umu`. The plugin doesn't need to be enabled and nothing is downloaded. See [Using another umu](Usage-umu-launcher-Plugin#using-another-umu). |
+| `--umu-env <KEY=VALUE>` | Pass a variable to umu-launcher, e.g. `PROTONPATH=umu-scout`. Repeatable. Overrides Aurelia's own `GAMEID` and `PROTONPATH`. Implies `--umu`. |
 | `-x, --script <PATH>` | Wrap this launch with a specific [launch script](Usage-Launch-Scripts), overriding the per-game config and the auto-detected script. |
 | `-X, --no-script` | Bypass all launch scripts for this launch. |
 | `--launch-option <ID>` | Start this entry from [`launch-options`](Usage-Depots-and-Branches#launch-options), by its id, instead of the default one. Refused before any update if the id doesn't exist, if it starts a different build than `--platform`/`--proton` ask for, or if its executable isn't installed. |
 | `-N, --no-update` | Skip the automatic update check and install before launching. Ignored for Family-Shared games, where the update is mandatory. The old spelling `--noupdate` still works as an alias. |
 | `-k, --skip-shaders` | Launch without pre-compiling Vulkan shaders first (like Steam's "Skip"), see [Shader pre-caching](#shader-pre-caching). |
-| `-L, --launch-timeout <SECS>` | For a game that lives in the in-Wine Steam runtime's own library (launched through that Steam), how long to wait for the game to appear (default 300). Time Steam spends processing Vulkan shaders doesn't count. |
+| `-L, --launch-timeout <SECS>` | For a game launched through the in-Wine Steam (one that lives in that Steam's own library, or a Windows build on macOS), how long to wait for the game to appear (default 300). Time Steam spends processing Vulkan shaders doesn't count. |
 
 Platform behavior:
 
@@ -51,6 +54,8 @@ Platform behavior:
   `steam_appid.txt`, and its output isn't saved to the launch log.
 - **On Linux**, native Linux builds run directly. Windows builds run through Proton/Wine.
   Use `--proton <ver>` to pin a specific runner (see `config protons` for available names).
+  Both run in a [Steam Linux Runtime container](#steam-linux-runtime) by default, like
+  Steam.
   The launch entry is chosen by the **installed depot**: Aurelia picks the executable that
   actually exists on disk, so a game installed as a native Linux build runs natively even if
   `--proton` is passed.
@@ -59,8 +64,23 @@ Platform behavior:
   prefix for that game in the configured library, the launch warns with both paths:
   move the old folder to the new location to keep its saves. A game can use a folder of
   your choice instead, see [`config game --prefix`](Usage-Configuration#custom-prefix).
-- **`steam_appid.txt`:** Aurelia writes a `steam_appid.txt` with the app id into the game's
-  folder only when none exists. A file the game ships with is never replaced.
+- **On macOS**, native macOS builds run directly. When Steam names an `.app` bundle as the
+  executable, Aurelia runs the binary the bundle's `Info.plist` names in
+  `CFBundleExecutable` (or the one named after the bundle), started in `/` like
+  LaunchServices does. A Windows build only runs through the
+  [Windows Steam runtime](Usage-Windows-Steam-Runtime): plain `play` of a game installed as
+  a Windows build hands it to the in-Wine Steam (`steam.exe -applaunch`), so the runtime
+  must be installed and its runner set. `--steam-mode host`/`none`, `--proton`,
+  `--platform linux`, `--umu` and `--native-engine` are refused. `--steam` with a native
+  Mac build starts the Steam app in the background if it isn't running.
+- **Working directory:** a game starts where Steam starts it: in the launch entry's
+  `workingdir` when it has one, otherwise in the install folder (not the executable's
+  folder). A missing `workingdir` inside the install folder is created first, as Steam
+  does. Paths in a launch entry are always read inside the install folder, even with a
+  leading `/` or `\`. Under Proton, Aurelia looks for the game's own DLLs (for its DLL
+  overrides) next to the executable.
+- **`steam_appid.txt`:** Aurelia writes a `steam_appid.txt` with the app id into the folder
+  the game starts in, only when none exists. A file the game ships with is never replaced.
 
 Steam integration (`--steam`):
 
@@ -87,6 +107,9 @@ Steam integration (`--steam`):
   from `PATH`, otherwise the install's own `steam.sh`. It never runs `steam.sh` from inside a
   Flatpak or Snap folder.
 
+  On macOS, Steam counts as running when your user has a `steam_osx` process. Aurelia starts
+  it in the background with `open -g -b com.valvesoftware.steam --args -silent`.
+
 Required for Steamworks online features and for **Family-Shared** games (where `--steam` is
 forced on).
 
@@ -111,7 +134,8 @@ aurelia play 1245620 --windows       # Windows host: force native execution
 aurelia play 1245620 --proton experimental   # Linux: pin a Proton version
 aurelia play 1245620 --steam         # real Steam integration (host, else in-Wine runtime)
 aurelia play 1245620 --platform linux        # Linux: run the native build
-aurelia play 1245620 --steam-mode runtime    # Linux: this launch via the in-Wine Steam
+aurelia play 1245620 --steam-mode runtime    # Linux/macOS: this launch via the in-Wine Steam
+aurelia play 70 --umu-run ~/.config/heroic/tools/runtimes/umu/umu_run.py   # Linux: Heroic's umu
 aurelia play 1245620 -v              # show progress/debug logs while it launches
 ```
 
@@ -146,7 +170,9 @@ aurelia config game 1245620 --no-launch-options
 - A wrapper that isn't installed stops the launch before anything starts, with
   `launch option wrapper '<name>' was not found in PATH`.
 - Options apply after the preflight checks and before a [launch script](Usage-Launch-Scripts),
-  so a launch script receives the complete wrapped command.
+  so a launch script receives the complete wrapped command. A game in a
+  [Steam Linux Runtime container](#steam-linux-runtime) is already wrapped by then, so
+  wrappers run on the host, outside the container.
 - **Windows hosts** (direct launches without Proton) only use the extra game arguments;
   environment variables and wrappers are ignored there with a warning.
 
@@ -180,6 +206,66 @@ Turn the download off with
 [`config anticheat-auto-install off`](Usage-Configuration#config-anticheat-auto-install) and
 install runtimes yourself with [`proton anticheat`](Usage-Proton-and-Wine-Runtimes#proton-anticheat).
 
+### Steam Linux Runtime
+
+On Linux, `play` runs games in Valve's Steam Linux Runtime containers (pressure-vessel), as
+Steam does:
+
+- **Native Linux games** run in the runtime Steam would pick for them: your Steam
+  compatibility tool mapping for the game first, then Steam's own mapping list, then the
+  game's own mapping in its app info, otherwise Steam Linux Runtime 1.0 (scout, which runs
+  on top of soldier). A mapping to the legacy Steam runtime runs the game on the host.
+- **Proton** runs in the runtime its `toolmanifest.vdf` requires (for example sniper or
+  4.0). Proton is then started with `waitforexitandrun` so the container lives as long as
+  the game.
+
+| Runtime | App id |
+| --- | --- |
+| Steam Linux Runtime 1.0 (scout) | 1070560 |
+| Steam Linux Runtime 2.0 (soldier) | 1391110 |
+| Steam Linux Runtime 3.0 (sniper) | 1628350 |
+| Steam Linux Runtime 4.0 | 4183110 |
+
+A runtime that is missing is installed through Steam before the launch (scout also needs
+soldier). If that fails, Aurelia is offline or the download is turned off, the game runs on
+the host with a warning.
+A runtime picked explicitly with `config game --linux-runtime` that still isn't installed
+stops the launch instead and names the app to install.
+
+Launches through umu-launcher, luxtorpeda or the in-Wine Steam are never wrapped, since they
+bring their own setup. The container receives `STEAM_COMPAT_APP_ID`,
+`STEAM_COMPAT_TOOL_PATHS`, `STEAM_COMPAT_LIBRARY_PATHS`, `STEAM_COMPAT_INSTALL_PATH` and
+`STEAM_COMPAT_CLIENT_INSTALL_PATH` unless they are already set.
+
+`play` prints `Running in Steam Linux Runtime 3.0 (sniper)` (and `Installing …` /
+`Installed …` around a download) on stderr. With `--json` these are
+`{"event":"linux_runtime","state":…,"runtime":"sniper","name":…,"runtime_app_id":1628350}`
+lines, where `state` is `installing`, `progress` (with `bytes_downloaded`, `total_bytes`,
+`percent`), `installed`, `install_failed` (with `error`) or `applied`. Frontends can check
+for the `play.linux_runtime` feature in [`capabilities`](Usage-Global-Behavior#capabilities).
+
+Turn containers off with [`config linux-runtime off`](Usage-Configuration#config-linux-runtime),
+stop the downloads with
+[`config linux-runtime-auto-install off`](Usage-Configuration#config-linux-runtime-auto-install),
+or choose per game with [`config game --linux-runtime`](Usage-Configuration#config-game).
+
+### Per-game platform
+
+A game with a platform set by [`config game --platform`](Usage-Configuration#config-game)
+runs only that build on Linux. Steam can swap a game that ships both a Linux and a Windows
+build to the other platform. When the installed depots are the other platform's, `play`
+first installs the pinned build again (a
+[platform switch](Usage-Installation-and-Maintenance#platform-switch)) into the same library,
+stopping and restarting Steam
+around the install so it doesn't swap it back. It prints a notice, and with `--json` adds
+`{"event":"platform_install","state":"started"|"finished"|"failed","app_id":…,"platform":…}`
+lines. With `--no-update`, or when the pinned build isn't on disk at all, `play` fails with
+error type `build_not_installed` (exit code 88) instead of running the other build.
+`play --platform` overrides the pin for one launch. With
+[`config platform-switch-install switch`](Usage-Configuration#config-platform-switch-install)
+the download already happens when the platform is set. Frontends can check for the
+`play.pinned_platform` feature in [`capabilities`](Usage-Global-Behavior#capabilities).
+
 ---
 
 ## `shaders`
@@ -208,9 +294,9 @@ aurelia shaders 1245620 --force
 
 ## `launch-targets`
 
-List the ways an installed game can be launched: each installed build (native Linux /
-Windows) and, for a Windows build, each Steam mode, with the `play` flags that select it and
-which one plain `play` would pick. Requires an active session.
+List the ways an installed game can be launched: each installed build (native Linux, native
+macOS or Windows) and, for a Windows build, each Steam mode, with the `play` flags that
+select it and which one plain `play` would pick. Requires an active session.
 
 ```text
 aurelia launch-targets <APP_ID> [-s] [--json]
@@ -220,10 +306,11 @@ aurelia launch-targets <APP_ID> [-s] [--json]
 | --- | --- |
 | `-s, --steam` | Compute the default as for `play --steam`. |
 
-Targets are `linux`, `windows-runtime`, `windows-host` and `windows-standalone`. A target
-that can't run yet names what it needs (`build`, `steam-runtime` or `host-steam`). On Windows
-only `windows-host` and `windows-standalone` are listed, since neither the Linux build nor
-the in-Wine runtime can run there.
+Targets are `linux`, `macos`, `windows-runtime`, `windows-host` and `windows-standalone`. A
+target that can't run yet names what it needs (`build`, `steam-runtime` or `host-steam`).
+Each host lists only what it can run: on Linux `linux` and the three Windows targets, on
+Windows only `windows-host` and `windows-standalone`, on macOS only `macos` and
+`windows-runtime`. The `macos` target has no flags, since plain `play` picks the Mac build.
 
 ```text
 Launch targets for Example Game (* = default):
@@ -244,8 +331,9 @@ aurelia launch-targets 1245620 --steam --json
 
 ## `running`
 
-List the games Aurelia is currently running (launched via `aurelia play`). Records whose
-process has already exited are pruned, so the list reflects what's actually live.
+List the games Aurelia is currently running (launched via `aurelia play`), as an
+`AppId / Pid / Name` table. Records whose process has already exited are pruned, so the list
+reflects what's actually live. This also works on macOS.
 
 ```text
 aurelia running [--json]

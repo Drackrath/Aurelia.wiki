@@ -11,11 +11,12 @@ handshake, while the game itself is still launched **directly** by Aurelia (neve
 installed, Aurelia uses this in-Wine runtime for the DRM/Steamworks handshake (subject to the
 [policy](#steam-integration-policy) below).
 
-> **Linux only.** The runtime runs Steam under a Proton/Wine runner, whose binaries are Linux
-> executables that Windows can't start. On Windows, `steam-runtime install`, `repair` and
-> `login` stop before downloading or touching a prefix, and `play --steam-mode runtime` is
-> refused. Use your installed Steam client with `play --steam` instead. `steam-runtime
-> status` shows a `Supported here: no` line on such hosts (`"supported"` in `--json`).
+> **Linux and macOS.** The runtime runs Steam under a Wine runner, which Windows can't
+> start. On Windows, `steam-runtime install`, `repair` and `login` stop before downloading or
+> touching a prefix, and `play --steam-mode runtime` is refused. Use your installed Steam
+> client with `play --steam` instead. `steam-runtime status` shows a `Supported here: no` line
+> on such hosts (`"supported"` in `--json`). On macOS the runtime is the only way to run a
+> Windows build, see [macOS](#macos) below.
 
 > **New here?** See **[WINDOWS_STEAM_RUNTIME.md](Windows-Steam-Runtime)** for the exact
 > step-by-step setup recipe, machine requirements (Vulkan + a DXVK/vkd3d runner), caveats,
@@ -92,7 +93,14 @@ aurelia config steam-runtime-policy [auto|on|off]   # view/set the global defaul
 | `uninstall` | Stop any Steam running in the prefix, then **remove the whole master prefix** (including every `.bak-*` backup). Reinstall later with `steam-runtime install`. |
 | `login` (alias `relogin`) | (Re-)start the in-Wine Steam client **interactively** so you can sign in again (after the runtime's Steam session expired, or to switch accounts) **without** reinstalling. Stops any silent background Steam in the prefix first so the login window opens. Requires an installed runtime. See [Authentication](#runtime-authentication) below. |
 | `stop` | Stop the in-Wine Steam client running in the master prefix (ends its Wine session) **without** uninstalling, e.g. one started by `login` or left running after a game. |
-| `status` | Print the resolved master root, Wine prefix, layout kind, whether `steam.exe` is present, and whether a runtime runner is configured. |
+| `status` | Print the resolved master root, Wine prefix, layout kind, whether `steam.exe` is present, whether the in-Wine client is running and signed in, whether it has a saved login, and the configured runtime runner. |
+
+The `status --json` output is `{ "root_dir", "wine_prefix", "layout_kind", "steam_exe",
+"steam_exe_present", "logged_in", "saved_login", "running", "steam_runtime_runner",
+"steam_runtime_runner_configured", "supported" }`. `logged_in` is only `true` while the
+in-Wine client runs and its connection log shows a signed-in account. `saved_login` says
+whether the prefix remembers an account that signs in automatically (`AutoLogin` in
+`loginusers.vdf`), which also works while Steam is closed.
 
 ## Runtime authentication
 
@@ -125,6 +133,28 @@ aurelia steam-runtime repair
 > Linux Runtime container). Pointing `steam_runtime_runner` at a Proton tree such as
 > `GE-Proton9-20` is still fine: the wine bundled inside it (`files/bin/wine64`) is used
 > automatically.
+
+## macOS
+
+On macOS the in-Wine Steam runtime is supported and is how Windows builds run, since there
+is no Proton:
+
+- Set `steam_runtime_runner` to a **path** to a macOS Wine build (for example from Game
+  Porting Toolkit, CrossOver or Wine Staging): a `wine64`/`wine` binary, or a folder with
+  `bin/wine64` or `bin/wine`. `proton install` refuses on macOS, so there are no runtime
+  names to pick.
+- `aurelia play <APP_ID>` of a game installed as a Windows build, or
+  `play --platform windows`, hands the game to the in-Wine Steam (`steam.exe -applaunch`),
+  like a [`[wine]` game](Windows-Steam-Runtime#games-installed-through-the-in-wine-steam-incl-family-shared).
+  The launch fails up front when no runner is set or the runtime isn't installed.
+  `--steam-mode host` and `none` are refused, and `--launch-option` is ignored, since the
+  in-Wine Steam picks the entry itself.
+- On every host, before starting the client (on `install`, `login` and each launch handed to
+  it), Aurelia adds the configured Steam library, and for a launch the game's library, to
+  the in-Wine Steam's library folders, so it finds games Aurelia installed. If a launch adds
+  a library while that Steam is running, the client is restarted.
+- Native macOS builds never use the runtime. They run directly, see
+  [`play`](Usage-Launching#play).
 
 > **Diagnostics:** set `AURELIA_DIAGNOSE_INSTALL=1` before `install`/`repair` to run the
 > installer with verbose `WINEDEBUG` and capture its output to a timestamped log under

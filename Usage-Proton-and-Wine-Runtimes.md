@@ -23,9 +23,16 @@ The **global default** runtime is used when a game has no per-game version
 ([`config game`](Usage-Configuration#config-game)) set. **Installing a runtime makes it the new default** (the
 "last downloaded" rule). Change it explicitly with [`proton default`](#proton-default).
 
-> **Linux only.** Proton and Wine runners are Linux binaries. On Windows, where games run
-> natively, `proton install` refuses with an explanation and downloads nothing, while
-> `proton list` and `proton default` still work but print a note.
+> **Linux only.** Proton and Wine runners are Linux binaries. On Windows and macOS,
+> `proton install` and `proton anticheat` refuse with an explanation and download nothing,
+> while `proton list` and `proton default` still work but print a note. (On macOS, Windows
+> builds run through the [Windows Steam runtime](Usage-Windows-Steam-Runtime#macos) with a
+> macOS Wine build instead.)
+
+> **Steam Linux Runtime.** Like Steam, [`play`](Usage-Launching#steam-linux-runtime) runs
+> Proton inside the Steam Linux Runtime container its `toolmanifest.vdf` requires (for
+> example sniper), and installs that runtime first when it is missing. Turn it off with
+> [`config linux-runtime off`](Usage-Configuration#config-linux-runtime).
 
 > **Matching CPU architecture.** Releases that ship an ARM64 build beside the x86_64 one
 > (e.g. GE-Proton 11's `…-aarch64.tar.gz`) get the build for your host: an x86_64 host
@@ -53,7 +60,8 @@ Only folders that hold a runnable launcher count: a `steamapps/common` folder ne
 are not listed. When the same name exists in more than one library, the configured library
 wins.
 
-The text view is a `SOURCE / NAME / SIZE / STATUS` table, while `--json` emits
+The text view is a `Source / Name / Size / Status` table (`Name / Location / Default` with
+`--installed`), while `--json` emits
 `{ "default", "installed": [...], "available": [...] }`. Set `GITHUB_TOKEN` to lift GitHub's
 unauthenticated rate limit if you hit it.
 

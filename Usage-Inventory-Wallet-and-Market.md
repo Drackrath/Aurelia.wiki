@@ -29,7 +29,7 @@ aurelia inventory <APP_ID> [--context <ID>] [--json]
 | --- | --- |
 | `-c, --context <ID>` | Inventory context id (default `2`). Steam community items (cards, gems, backgrounds) live under **app `753`, context `6`**. |
 
-The text view is an `AMOUNT / TRADE / MKT / NAME` table (TRADE = tradable, MKT = marketable).
+The text view is an `Amount / Tradable / Marketable / Name` table.
 The `--json` output is an array of `{ "asset_id", "class_id", "name", "market_hash_name",
 "item_type", "amount", "tradable", "marketable", "icon_url" }`.
 
@@ -91,7 +91,7 @@ aurelia market search [QUERY] [--app-id <ID>] [--count <N>] [--json]
 | `-a, --app-id <ID>` | Restrict to one game. |
 | `-n, --count <N>` | Maximum results (default 20). |
 
-The text view is a `PRICE / LIST / NAME` table (LIST = number of active sell listings). The
+The text view is a `Price / Listings / Name` table (`Listings` = number of active sell listings). The
 `--json` output is `{ "total_count", "results": [ { "name", "market_hash_name", "app_id",
 "app_name", "sell_listings", "sell_price", "sell_price_text" } ] }` (`sell_price` in minor units).
 
