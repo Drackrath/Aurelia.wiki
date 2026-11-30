@@ -56,7 +56,14 @@ aurelia config game 2270 --no-native-engine    # back to normal native/Proton se
 aurelia play 2270 --native-engine              # one-off, regardless of per-game config
 ```
 
-> **Note:** engines run outside Steam's runtime (Sniper) container, so they rely on host
-> system libraries. If an engine fails to find a library for a given title, prefer Proton
-> for that game. `--native-engine` conflicts with `--proton`/`--windows`.
+## Steam Linux Runtime
+
+Like Steam, Aurelia runs luxtorpeda inside the Steam Linux Runtime its `toolmanifest.vdf`
+requires (`require_tool_appid`; sniper since the Codeberg releases, which build every engine
+package for it). The runtime is installed before launch when missing
+(`config linux-runtime-auto-install`), and luxtorpeda gets the `waitforexitandrun` verb.
+`config linux-runtime off` or `config game <id> --linux-runtime none` keeps it on the host,
+and so does a luxtorpeda build whose manifest names no runtime.
+
+> **Note:** `--native-engine` conflicts with `--proton`/`--windows`.
 

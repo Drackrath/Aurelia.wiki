@@ -344,7 +344,8 @@ aurelia config linux-runtime [on|off] [--json]
 | `on` (default) | Native games run in the runtime Steam picks for them (Steam Linux Runtime 1.0 unless Steam or you mapped another), and Proton runs in the runtime its `toolmanifest.vdf` requires. |
 | `off` | Everything runs on the host, except a native game with its own runtime set by [`config game --linux-runtime`](#config-game). |
 
-umu-launcher, luxtorpeda and in-Wine Steam launches are never wrapped. A change applies to
+umu-launcher and in-Wine Steam launches are never wrapped; luxtorpeda runs in the runtime its
+`toolmanifest.vdf` requires. A change applies to
 the next launch. The `--json` output is `{ "linux_runtime": true|false }`.
 
 ## `config linux-runtime-auto-install`

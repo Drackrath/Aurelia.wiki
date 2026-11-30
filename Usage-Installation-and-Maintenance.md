@@ -598,13 +598,13 @@ aurelia available 1245620 --json
 
 ## `enable` / `disable`
 
-Enable or disable an owned DLC for its base game by toggling the DLC's entry in the base
-game's `appmanifest` `DisabledDLC` lists. The `<APP_ID>` is the **DLC's** app id. Its base
-game is resolved automatically and must be installed.
+Enable or disable owned DLC for their base game by toggling each DLC's entry in the base
+game's `appmanifest` `DisabledDLC` lists. Each `<APP_ID>` is a **DLC's** app id. Its base
+game is resolved automatically and must be installed. Several ids share one Steam restart.
 
 ```text
-aurelia enable  <APP_ID> [--restart-steam]
-aurelia disable <APP_ID> [--restart-steam]
+aurelia enable  <APP_ID>... [--restart-steam]
+aurelia disable <APP_ID>... [--restart-steam]
 ```
 
 | Option | Description |
@@ -614,7 +614,12 @@ aurelia disable <APP_ID> [--restart-steam]
 ```bash
 aurelia enable 2690330                  # flip the flag (apply on next Steam start)
 aurelia disable 2690330 --restart-steam # apply now by cycling Steam
+aurelia disable 2001 2002 -r            # several DLC, one Steam restart
 ```
+
+With several ids, every DLC is tried. If any fail, the command fails and names each one
+with its error; the others are already changed. `--json` prints one object: `app_ids` lists
+the changed DLC, and `app_id` / `base_app_id` keep the first one for older drivers.
 
 `enable` only flips the flag. Run `aurelia install <APP_ID>` if the DLC's content isn't
 downloaded yet.

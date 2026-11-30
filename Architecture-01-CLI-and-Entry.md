@@ -186,8 +186,8 @@ adds `languages`, `default_language` and `installed_language` (`InstallPreview`,
 
 | Command | Key flags | Handler |
 |---|---|---|
-| `enable <app_id>` | `--restart-steam` | `cmd_set_dlc(.., true, ..)` `src/app/commands/info.rs:18` |
-| `disable <app_id>` | `--restart-steam` | `cmd_set_dlc(.., false, ..)` |
+| `enable <app_id>...` | `--restart-steam` | `cmd_set_dlc(&ids, true, ..)` `src/app/commands/info.rs:18` |
+| `disable <app_id>...` | `--restart-steam` | `cmd_set_dlc(&ids, false, ..)` (several ids share one Steam stop/start) |
 
 ### Cloud saves (`CloudCommand` `src/app/cli/cloud.rs:10`)
 

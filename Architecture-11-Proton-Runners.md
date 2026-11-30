@@ -290,16 +290,18 @@ Three places use it:
 1. **Before the launch**, `play_game` asks `needed_runtime` (`src/steam_client/linux_runtime.rs:22`)
    which runtime the launch will need and `ensure_linux_runtime` (`:65`) installs what is
    missing through `install_tool_app` (15-minute cap, `RuntimeEvent`s for the caller), when
-   `linux_runtime_auto_install` is on. umu, luxtorpeda, a per-game runner other than `Auto`,
-   a native Windows launch and the in-Wine Steam runtime need none. See
+   `linux_runtime_auto_install` is on. umu (`own_container`), a native Windows launch and the
+   in-Wine Steam runtime need none; a luxtorpeda launch (`RuntimeNeed.luxtorpeda`) first
+   fetches the plugin, then needs what its `toolmanifest.vdf` requires. See
    [05](Architecture-05-Steam-Library-Launch).
 2. **`ResolveLinuxRuntimeStage`** (`src/launch/stages/linux_runtime.rs`) picks a native
    game's runtime and finds it; a missing explicitly chosen runtime fails the launch, a
    missing automatic one only warns.
 3. **`ApplyLinuxRuntimeStage`** wraps the finished command: the native game's runtime, or for
    a `proton` program the one its `toolmanifest.vdf` requires (Proton's dir added to
-   `STEAM_COMPAT_TOOL_PATHS`, `run` turned into `waitforexitandrun`). It skips umu and
-   luxtorpeda launches and the in-Wine Steam runtime, which needs the master prefix. See
+   `STEAM_COMPAT_TOOL_PATHS`, `run` turned into `waitforexitandrun`). A luxtorpeda launch
+   is wrapped the same way from its own `toolmanifest.vdf`. It skips umu launches and the
+   in-Wine Steam runtime, which needs the master prefix. See
    [09](Architecture-09-Launch-Pipeline) §3.4a and §3.10a.
 
 `play` and `config game` report the runtime in use (`runtime_reporter` in
@@ -627,9 +629,12 @@ download, its own prefix/compat data, and its own engine-picker UI.
 | `build_command` (`:83`) | `ensure_installed` → entry binary, invoked Steam-compat-tool style: `luxtorpeda run <game.exe> [args]` (user launch options are applied later by the `UserLaunchOptions` stage). `cwd` = game working dir. |
 | `launch` (`:110`) | Plain spawn, stdout/stderr through `relay::child_stdio()`, child wrapped with `relay::attach`. |
 
-Luxtorpeda launches are never put in a Steam Linux Runtime container: both runtime stages
-skip a runner named `Luxtorpeda`, and the pre-launch install counts luxtorpeda as bringing its
-own setup (`own_container`, see [§2.11](#211-steam-linux-runtime-containers-v041)).
+Since v0.4.1 (#136) luxtorpeda runs in the Steam Linux Runtime its `toolmanifest.vdf`
+requires (sniper for the Codeberg releases), like Steam: `ApplyLinuxRuntimeStage` finds the
+tool root above the entry point (`tool_root`), wraps the command and adds the root to
+`STEAM_COMPAT_TOOL_PATHS`; `needed_runtime` installs the plugin and the runtime first. The
+native-game pick (`ResolveLinuxRuntimeStage`) still skips it, and a build that names no
+runtime runs on the host (see [§2.11](#211-steam-linux-runtime-containers-v041)).
 
 Key contrast with `WineTkgRunner`: **no `WINEPREFIX`, no `WINE*` vars, no DLL
 override logic, no Steam bridge**: luxtorpeda handles all of that internally.

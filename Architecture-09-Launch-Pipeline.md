@@ -264,8 +264,8 @@ script through `/bin/sh` on `ENOEXEC`.
 ### 3.4a ResolveLinuxRuntime (`stages/linux_runtime.rs`, v0.4.1)
 - **Reads:** `ctx.launch_info.target`, `ctx.launcher_config` (`linux_runtime`, the game's
   `linux_runtime` choice), `ctx.use_umu`, `ctx.runner`.
-- **Does:** Only for a `NativeLinux` target on Linux, and skipped (`skipped`) for umu and
-  luxtorpeda launches. `linux_runtime::native_pick` (`src/launch/linux_runtime.rs:285`)
+- **Does:** Only for a `NativeLinux` target on Linux, and skipped for umu (`skipped`) and
+  luxtorpeda (`luxtorpeda`) launches. `linux_runtime::native_pick` (`src/launch/linux_runtime.rs:285`)
   takes the game's fixed choice, else (with `linux_runtime` on) Steam's own pick
   (`steam_native_pick`, `:189`: the user's `CompatToolMapping` in `config/config.vdf`, then
   the SteamPlay manifest app 891390's `app_mappings`, then the game's own appinfo
@@ -469,9 +469,10 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
 ### 3.10a ApplyLinuxRuntime (`stages/linux_runtime.rs`, v0.4.1)
 - **Reads:** `ctx.linux_runtime`, `ctx.command_spec`, `ctx.launcher_config`,
   `ctx.user_config`, `ctx.steam_enabled`.
-- **Does:** Skipped off Linux and for umu and luxtorpeda launches. A native game uses the
-  runtime ResolveLinuxRuntime found. Otherwise, for a spec whose program is a `proton`
-  script, `proton_runtime` reads the runtime the build's `toolmanifest.vdf` requires
+- **Does:** Skipped off Linux and for umu launches. A native game uses the
+  runtime ResolveLinuxRuntime found. Otherwise `tool_runtime` picks the compat tool: for a
+  luxtorpeda launch the folder holding its `toolmanifest.vdf` (`tool_root`, searched upward
+  from the entry point), for a spec whose program is a `proton` script its folder; it reads the runtime the build's `toolmanifest.vdf` requires
   (`require_tool_appid`), unless `linux_runtime` is off, the game's choice is `none`, or the
   launch uses the in-Wine Steam runtime (`SteamMode::InWineRuntime`, which needs the master
   prefix); a runtime that isn't installed is skipped with a warning. Proton's `run` verb
@@ -609,10 +610,10 @@ pointing `--proton` at it.
 | `WineTkgRunner` + umu | `<umu-run>` | game exe + args (no `run`) | same as above, plus `GAMEID=umu-<appid>`, `PROTONPATH`, `--umu-env` |
 | `LuxtorpedaRunner` | `<luxtorpeda>` | `run` + game exe + args | `STEAM_COMPAT_*` quartet + trap |
 
-Since v0.4.1 ApplyLinuxRuntime (§3.10a) first wraps a `NativeRunner` or Proton spec (not a
-umu or luxtorpeda one) in the Steam Linux Runtime: `program` becomes the runtime's
-`_v2-entry-point` and the args `--verb=waitforexitandrun -- <program> <args…>`, with Proton's
-`run` turned into `waitforexitandrun`. A launch script (§3.12) then replaces `program` with
+Since v0.4.1 ApplyLinuxRuntime (§3.10a) first wraps a `NativeRunner`, Proton or luxtorpeda spec
+(not a umu one) in the Steam Linux Runtime: `program` becomes the runtime's
+`_v2-entry-point` and the args `--verb=waitforexitandrun -- <program> <args…>`, with Proton's or
+luxtorpeda's `run` turned into `waitforexitandrun`. A launch script (§3.12) then replaces `program` with
 the script and shifts the original program into `args[0]`.
 
 ---

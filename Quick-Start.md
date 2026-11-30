@@ -161,7 +161,7 @@ aurelia move <appid> <path> [--unify]   aurelia duplicates
 # Versions, branches, DLC
 aurelia branches <appid>                aurelia set-branch <appid> <branch>
 aurelia manifests <appid>               aurelia downgrade <appid> --depot <depot> --manifest <manifest>
-aurelia pin <appid> | unpin <appid>     aurelia enable <dlc_appid> | disable <dlc_appid>
+aurelia pin <appid> | unpin <appid>     aurelia enable|disable <dlc_appid>... [-r]
 
 # Launch
 aurelia play <appid> [--proton <runner>] [--steam] [-v]

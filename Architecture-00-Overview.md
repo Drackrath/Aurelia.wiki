@@ -285,8 +285,8 @@ first one as well:
    `linux_runtime` on (the default), `ApplyLinuxRuntimeStage` wraps a Proton launch in the
    runtime its `toolmanifest.vdf` requires and a native game in the runtime Steam maps it to,
    installing a missing runtime before `play` (see [11](Architecture-11-Proton-Runners)).
-   umu, luxtorpeda and in-Wine Steam launches are left unwrapped, so on the umu path the
-   container is still umu's.
+   luxtorpeda is wrapped the same way from its own `toolmanifest.vdf`. umu and in-Wine Steam
+   launches are left unwrapped, so on the umu path the container is still umu's.
 2. **protonfixes**: a community database of per-game launch fixes, keyed by `GAMEID` +
    `STORE`, applied automatically. Since v0.4.1 Aurelia sets `GAMEID=umu-<appid>` (umu
    derives `SteamAppId` from it) and no `STORE`; `play --umu-env` can override both.

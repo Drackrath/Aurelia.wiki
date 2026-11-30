@@ -232,8 +232,9 @@ the host with a warning.
 A runtime picked explicitly with `config game --linux-runtime` that still isn't installed
 stops the launch instead and names the app to install.
 
-Launches through umu-launcher, luxtorpeda or the in-Wine Steam are never wrapped, since they
-bring their own setup. The container receives `STEAM_COMPAT_APP_ID`,
+Launches through umu-launcher or the in-Wine Steam are never wrapped, since they bring their
+own setup. A [luxtorpeda](Usage-Luxtorpeda-Plugin) launch runs in the runtime its
+`toolmanifest.vdf` requires, like Proton. The container receives `STEAM_COMPAT_APP_ID`,
 `STEAM_COMPAT_TOOL_PATHS`, `STEAM_COMPAT_LIBRARY_PATHS`, `STEAM_COMPAT_INSTALL_PATH` and
 `STEAM_COMPAT_CLIENT_INSTALL_PATH` unless they are already set.
 
