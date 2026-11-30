@@ -15,8 +15,8 @@ value when run without one, and every subcommand honors `--json`.
 | [`dlc-cache`](#config-dlc-cache) | How long `dlc` caches DLC lists and ownership. | `86400` / `3600` seconds |
 | [`country`](#config-country) (alias `cc`) | Default price country. | unset (system locale, else `US`) |
 | [`experimental`](#config-experimental) | Unlocks `login --openid` and `login --web-token`. | `false` |
-| [`steam-runtime-runner`](#config-steam-runtime-runner--steam-runtime-policy) | Wine/Proton runner of the Windows Steam runtime. | unset |
-| [`steam-runtime-policy`](#config-steam-runtime-runner--steam-runtime-policy) | Global Steam-integration policy for `play --steam`. | `auto` |
+| [`steam-wine-runner`](#config-steam-wine-runner--steam-wine-policy) | Wine/Proton runner of the Steam-Wine. | unset |
+| [`steam-wine-policy`](#config-steam-wine-runner--steam-wine-policy) | Global Steam-integration policy for `play --steam`. | `auto` |
 | [`install-resume`](#config-install-resume) | Whether the daemon resumes interrupted installs. | `manual` |
 | [`platform-switch-install`](#config-platform-switch-install) | When a game switched to another platform downloads that build (Linux). | `play` |
 | [`download-limit`](#config-download-limit) | Global download limit in kbit/s. | `off` (no limit) |
@@ -239,23 +239,23 @@ aurelia config experimental           # print the current setting
 aurelia config experimental true      # allow login --openid / --web-token
 ```
 
-## `config steam-runtime-runner` / `steam-runtime-policy`
+## `config steam-wine-runner` / `steam-wine-policy`
 
-`steam-runtime-runner` sets the Wine/Proton runner that hosts the
-[Windows Steam runtime](Usage-Windows-Steam-Runtime) (Linux and macOS). Pass an empty string
+`steam-wine-runner` sets the Wine/Proton runner that hosts the
+[Steam-Wine](Usage-Steam-Wine) (Linux and macOS). Pass an empty string
 to clear it.
-`steam-runtime-policy` sets the global default
-[Steam integration policy](Usage-Windows-Steam-Runtime#steam-integration-policy) (`auto`,
+`steam-wine-policy` sets the global default
+[Steam integration policy](Usage-Steam-Wine#steam-integration-policy) (`auto`,
 `on` or `off`, default `auto`) for games whose own policy is `auto`. Both are described on the
-[Windows Steam runtime](Usage-Windows-Steam-Runtime) page.
+[Steam-Wine](Usage-Steam-Wine) page.
 
 ```text
-aurelia config steam-runtime-runner [<NAME>|""] [--json]
-aurelia config steam-runtime-policy [auto|on|off] [--json]
+aurelia config steam-wine-runner [<NAME>|""] [--json]
+aurelia config steam-wine-policy [auto|on|off] [--json]
 ```
 
-The `--json` outputs are `{ "steam_runtime_runner", "resolved_wine", "steam_runtime_supported" }`
-and `{ "steam_runtime_policy": "Auto"|"Enabled"|"Disabled" }`.
+The `--json` outputs are `{ "steam_wine_runner", "resolved_wine", "steam_wine_supported" }`
+and `{ "steam_wine_policy": "Auto"|"Enabled"|"Disabled" }`.
 
 ## `config download-limit`
 
@@ -441,7 +441,7 @@ aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--la
 | `-u, --umu` | Route this game through the [umu-launcher](Usage-umu-launcher-Plugin) plugin (Proton via umu, Linux only, requires `aurelia umu enable`). |
 | `-U, --no-umu` | Clear umu routing, back to normal native/Proton selection. |
 | `-s, --launch-script <PATH>` / `-S, --no-launch-script` | Set or clear the per-game [launch script](Usage-Launch-Scripts). |
-| `-r, --steam-runtime <auto\|on\|off>` / `-m, --steam-prefix-mode <shared\|per-game>` | Per-game [Windows Steam runtime](Usage-Windows-Steam-Runtime) settings. |
+| `-r, --steam-wine <auto\|on\|off>` / `-m, --steam-prefix-mode <shared\|per-game>` | Per-game [Steam-Wine](Usage-Steam-Wine) settings. |
 | `--launch-options <LINE>` | Steam-style [launch options](Usage-Launching#launch-options) for this game, e.g. `"PROTON_LOG=1 gamemoderun %command% -windowed"`. Checked before saving; a malformed line is refused. A value starting with `-` is fine. |
 | `--no-launch-options` | Clear this game's launch options. |
 | `--cloud-sync <auto\|on\|off>` | Steam Cloud sync around `play` for this game. `auto` (the default) follows [`config cloud-sync`](#config-cloud-sync), `on` and `off` override it. |
@@ -451,7 +451,7 @@ aurelia config game <APP_ID> [-p <VERSION>] [-P] [-t <windows|linux>] [-T] [--la
 | `--clear` | Reset **all** of this game's per-game settings to defaults. |
 
 On Windows and macOS, the Linux-only settings (`--proton`, `--platform linux`, `--native-engine`,
-`--umu`, `--steam-runtime on`, `--steam-prefix-mode`, `--prefix`) are still saved, since a config may be
+`--umu`, `--steam-wine on`, `--steam-prefix-mode`, `--prefix`) are still saved, since a config may be
 shared with a Linux machine, but a note says they only take effect on Linux. `--linux-runtime`
 is saved silently and has no effect off Linux.
 
@@ -461,7 +461,7 @@ skips the confirmation).
 At launch, the Proton version is resolved in this order: an explicit `play --proton` flag →
 this per-game version → the global default (only when the game targets Windows). The
 `--json` output is `{ "app_id", "forced_proton_version", "platform_preference", "runner",
-"launch_script", "steam_runtime_policy", "steam_prefix_mode", "launch_options", "cloud_sync",
+"launch_script", "steam_wine_policy", "steam_prefix_mode", "launch_options", "cloud_sync",
 "cloud_sync_effective", "prefix_dir", "wine_prefix", "platform_installed", "linux_runtime",
 "linux_runtime_effective" }`. `cloud_sync` is the per-game override
 (`true`, `false`, or `null` for `auto`) and `cloud_sync_effective` what `play` will do.

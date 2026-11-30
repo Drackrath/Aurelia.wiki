@@ -94,7 +94,7 @@ AURELIA_NO_DAEMON=1 RUST_LOG=debug aurelia play 1245620
 Retries of rate-limited or failed web requests are logged as warnings, so they show up
 without `-v`.
 
-Status messages from the launch runners (for example the in-Wine Steam runtime's start-up
+Status messages from the launch runners (for example the Steam-Wine client's start-up
 progress) are logs as well. They go to stderr at the matching level and never to stdout, so
 `play --json` prints only JSON on stdout.
 

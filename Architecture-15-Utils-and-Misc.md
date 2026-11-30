@@ -18,7 +18,7 @@ end).
 
 | Module | File | Role |
 | --- | --- | --- |
-| Runner helpers | `src/core/runner.rs` | Runner command building, runtime name/path resolution, runner classification, Steam-runtime wine resolution, Proton root derivation |
+| Runner helpers | `src/core/runner.rs` | Runner command building, runtime name/path resolution, runner classification, Steam-Wine wine resolution, Proton root derivation |
 | Path helpers | `src/core/paths.rs` | Path-safety checks, prefix resolution (custom, per-game, master), game library / compatdata lookup, case-insensitive path resolution |
 | Filesystem helpers | `src/core/fsutil.rs` | `dir_size`, free space and symlink support of a folder, `steam_appid.txt` writing, recursive directory copy |
 | Time helpers | `src/core/time.rs` | Unix-time reads, the blocking `wait_until` poll, `unix_to_ymd` |
@@ -177,9 +177,9 @@ the per-game `UserAppConfig` in the store and delegates to `wineprefix_for_game`
    is `<prefix_dir>/pfx`. A custom prefix is always per-game, whatever the other
    settings say.
 2. Take the per-game `UserAppConfig`, if any.
-3. `use_steam_runtime` is true only when its `SteamRuntimePolicy` is `Enabled`
+3. `use_steam_wine` is true only when its `SteamWinePolicy` is `Enabled`
    (`:69`).
-4. `use_per_game_compat_data` is true only when the Steam runtime is in use
+4. `use_per_game_compat_data` is true only when Steam-Wine is in use
    **and** `steam_prefix_mode == PerGame`. Without a per-game config it falls back to
    `config.use_shared_compat_data` (`:74`).
 5. **Per-game** → `proton_compat_prefix` → `<game library>/steamapps/compatdata/<app_id>/pfx`.

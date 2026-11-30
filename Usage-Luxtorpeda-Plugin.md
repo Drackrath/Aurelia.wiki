@@ -1,6 +1,6 @@
 # Luxtorpeda native-engine plugin (Linux only)
 
-> Part of the **[Usage reference](Usage)**. · ← Previous: [Windows Steam runtime](Usage-Windows-Steam-Runtime) · Next: [umu-launcher plugin (Linux only)](Usage-umu-launcher-Plugin) →
+> Part of the **[Usage reference](Usage)**. · ← Previous: [Steam-Wine](Usage-Steam-Wine) · Next: [umu-launcher plugin (Linux only)](Usage-umu-launcher-Plugin) →
 
 [Luxtorpeda](https://codeberg.org/luxtorpeda/luxtorpeda) is an **optional plugin** that runs
 supported games on native Linux engines (GZDoom, OpenMW, devilutionX, …) instead of

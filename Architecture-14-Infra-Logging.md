@@ -192,7 +192,7 @@ pipeline and the stored artifacts:
   References `crate::launch::context::{CompatibilityWarning, GraphicsStackInfo}`.
 - `LaunchVerification` (`session.rs:55`): a large evidence record populated by
   the pipeline's post-spawn scan: `status`, `exit_code`, `log_growth_observed`,
-  `last_successful_startup_milestone`, `log_head`, `log_tail`, Steam runtime
+  `last_successful_startup_milestone`, `log_head`, `log_tail`, Steam-Wine
   fields, prefix fields, etc.
 - `LaunchResult` enum (`session.rs:92`): `Success | Failure | Degraded | Uncertain`.
 - `EffectiveEnv` (`session.rs:100`), `EffectiveLaunchConfig` (`session.rs:109`)

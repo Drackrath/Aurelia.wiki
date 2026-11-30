@@ -7,7 +7,7 @@ runner selection (native / Wine-TKG / luxtorpeda, optionally wrapped through umu
 prefix setup, environment assembly, and the final command line are produced.
 
 It covers the Linux compat path, native Linux games and (since v0.4.0) native macOS builds
-and Windows builds through the in-Wine Steam runtime on macOS. A Windows host (or `--windows`) runs the game's
+and Windows builds through the Steam-Wine client on macOS. A Windows host (or `--windows`) runs the game's
 `.exe` directly through `SteamClient::spawn_windows_native`
 (`src/steam_client/process.rs:581-629`) and never enters the pipeline (see
 [§6.1](#61-the-windows-native-path-and-elevated-retry)).
@@ -138,7 +138,7 @@ every stage. **Any new launch input must be added here** and populated by the ca
 | `app` | `Option<LibraryGame>` | caller | Game metadata incl. `install_path` |
 | `launch_info` | `Option<LaunchInfo>` | caller | Selected launch profile: `executable`, `arguments`, `workingdir`, `target` |
 | `launcher_config` | `Option<LauncherConfig>` | caller | Global settings (library path, prefix mode, luxtorpeda/umu toggles, shader pre-cache mode, per-game `game_configs` incl. the custom `prefix_dir`) |
-| `user_config` | `Option<UserAppConfig>` | caller | Per-game config (graphics layers, env vars, launch options, steam runtime policy) |
+| `user_config` | `Option<UserAppConfig>` | caller | Per-game config (graphics layers, env vars, launch options, Steam-Wine policy) |
 | `proton_path` | `Option<String>` | caller | Proton/Wine runtime name or path (`None` for a native Linux target) |
 | `force_native_engine` | `bool` | caller | `play --native-engine` one-off → force luxtorpeda |
 | `force_umu` | `bool` | caller | `play --umu` one-off → wrap through umu-launcher |
@@ -163,7 +163,7 @@ every stage. **Any new launch input must be added here** and populated by the ca
 | `graphics_stack` | `GraphicsStackInfo` | pipeline + stages | Requested/effective backend, DLL providers, runtime evidence |
 | `dll_resolutions` | `Vec<DllResolution>` | ResolveDllProviders | Per-DLL chosen provider + path |
 | `game_fixups` | `GameFixups` | **ResolveGameFixups** | Registry env / DLL-override fragments plus anti-cheat runtime env |
-| `verification` | `LaunchVerification` | runner + pipeline | Post-spawn health, Steam-runtime milestones, prefix diagnostics |
+| `verification` | `LaunchVerification` | runner + pipeline | Post-spawn health, Steam-Wine milestones, prefix diagnostics |
 
 ### 2.1 `CommandSpec`: the produced artifact
 
@@ -323,17 +323,17 @@ script through `/bin/sh` on `ENOEXEC`.
     library when that one can. `game_compat_data_dir` logs a warning when an older prefix
     still sits in the configured library. A per-game custom prefix replaces this directory
     (§3.6.1).
-  - If the in-Wine Windows Steam runtime is used (`SteamMode::InWineRuntime`),
+  - If the in-Wine Steam-Wine is used (`SteamMode::InWineSteam`),
     resolves/deploys the master Steam install (Shared vs PerGame prefix mode), **spawns a
     background Windows Steam** under a bare wine and waits for readiness signals
-    (`prepare_steam_runtime`, `start_background_steam`, `wait_for_steam_ready`,
+    (`prepare_steam_wine`, `start_background_steam`, `wait_for_steam_ready`,
     `prefix.rs:67-454`).
   - Writes `steam_appid.txt` into the game working dir (`LaunchInfo::command`'s `cwd`)
     only when the game does not ship one (`crate::core::fsutil::ensure_steam_appid_logged`,
     `prefix.rs:58-61`).
 
 > **umu note:** under umu the same `WineTkgRunner::prepare_prefix` still runs, so
-> compatdata pre-creation and the in-Wine Steam runtime logic are not skipped.
+> compatdata pre-creation and the Steam-Wine client logic are not skipped.
 
 #### 3.6.1 Per-game custom prefix (`config game --prefix`)
 
@@ -343,10 +343,10 @@ script through `/bin/sh` on `ENOEXEC`.
 `steamapps/compatdata/<appid>`, so the Wine prefix is `DIR/pfx`:
 
 - `wineprefix_for_game` (`src/core/paths.rs:59`) returns `DIR/pfx` before looking at the
-  Steam runtime policy or prefix mode, and `game_compat_data_dir` (`:99`) returns `DIR`.
+  Steam-Wine policy or prefix mode, and `game_compat_data_dir` (`:99`) returns `DIR`.
 - `SteamLayout::derive` (`wine_tkg/mod.rs:56-100`) uses `DIR` as the compatdata path
-  (`STEAM_COMPAT_DATA_PATH`) and forces `SteamPrefixMode::PerGame`, so an in-Wine Steam
-  runtime is deployed into the custom prefix instead of the shared master prefix.
+  (`STEAM_COMPAT_DATA_PATH`) and forces `SteamPrefixMode::PerGame`, so the Steam-Wine
+  client is deployed into the custom prefix instead of the shared master prefix.
 - `play_game` records the prefix in the `RunningGame` entry, like a compatdata prefix,
   so `aurelia stop` sweeps the Wine processes in it.
 
@@ -371,7 +371,7 @@ a value that was never set writes nothing.
 |----------|----------------|------|
 | `SteamAppId`, `SteamGameId`, `STEAM_COMPAT_APP_ID` | appid (`insert_game_identity`) | `env.rs:123-125` |
 | `WINEPREFIX` | `effective_game_prefix(ctx)` | `:126-129` |
-| `STEAM_COMPAT_DATA_PATH` | `<game's library>/steamapps/compatdata/<appid>` (or the master prefix's parent for Shared in-Wine runtime, or the game's custom `prefix_dir`) | `:130-133` |
+| `STEAM_COMPAT_DATA_PATH` | `<game's library>/steamapps/compatdata/<appid>` (or the master prefix's parent for Shared Steam-Wine client, or the game's custom `prefix_dir`) | `:130-133` |
 | `SteamUser`, `SteamAppUser` | from logged-in session | `:136-143` |
 | `WINEDLLOVERRIDES` | `build_dll_overrides(...)` + per-DLL native overrides + registry DLL fixups, merged by DLL name (`wine_dll_overrides`) | `:201-285` |
 | `WINEDLLPATH` | runner DLL dirs (DXVK/VKD3D/nvapi parents + runner lib/wine) (`insert_wine_dll_paths`) | `:288-396` |
@@ -474,7 +474,7 @@ own library via `game_compat_data_dir`) + the fake-steam trap + display vars
   luxtorpeda launch the folder holding its `toolmanifest.vdf` (`tool_root`, searched upward
   from the entry point), for a spec whose program is a `proton` script its folder; it reads the runtime the build's `toolmanifest.vdf` requires
   (`require_tool_appid`), unless `linux_runtime` is off, the game's choice is `none`, or the
-  launch uses the in-Wine Steam runtime (`SteamMode::InWineRuntime`, which needs the master
+  launch uses the Steam-Wine client (`SteamMode::InWineSteam`, which needs the master
   prefix); a runtime that isn't installed is skipped with a warning. Proton's `run` verb
   becomes `waitforexitandrun`, since the container exits with Proton. `linux_runtime::wrap`
   (`src/launch/linux_runtime.rs:370`) then rewrites the spec like Steam does:
@@ -680,7 +680,7 @@ an optional, downloaded plugin (or, since v0.4.1, an external `umu-run` named wi
    for a direct Proton launch.
 
 Proton-specific behaviour that still runs under umu: compatdata pre-creation and the
-in-Wine Steam runtime in `prepare_prefix`, Aurelia's DLL resolution, symlink deployment
+Steam-Wine client in `prepare_prefix`, Aurelia's DLL resolution, symlink deployment
 and `WINEDLLOVERRIDES`/`WINEDLLPATH` injection, and the `STEAM_COMPAT_CLIENT_INSTALL_PATH`
 host-bridge / fake-trap logic. A native Linux game under umu runs through
 `umu_native_command` (§3.4) in umu's `umu-scout` / `umu-sniper` container instead.

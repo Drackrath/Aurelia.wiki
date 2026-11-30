@@ -26,9 +26,9 @@ aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] 
 | --- | --- |
 | `-p, --proton <PROTON>` | Force a specific Proton/Wine runner (Linux only). Implies a Windows target. |
 | `-w, --windows` | Run the Windows executable directly with no Proton/Wine layer. **Windows hosts only**: rejected on Linux, where a Windows `.exe` can't be run natively. |
-| `-s, --steam` | Launch with real Steam integration so Steamworks/DRM work. Prefers the host Steam client (Proton's `lsteamclient` bridge, started silently if not running). When no host Steam is installed it falls back to the [Windows Steam runtime](Usage-Windows-Steam-Runtime) inside Wine. Without it, the game runs standalone. Implied for Family-Shared games, which require Steam to authorise the borrowed licence. The host-vs-in-Wine choice is configurable, see [`config steam-runtime-policy`](Usage-Windows-Steam-Runtime). |
+| `-s, --steam` | Launch with real Steam integration so Steamworks/DRM work. Prefers the host Steam client (Proton's `lsteamclient` bridge, started silently if not running). When no host Steam is installed it falls back to the [Steam-Wine](Usage-Steam-Wine) inside Wine. Without it, the game runs standalone. Implied for Family-Shared games, which require Steam to authorise the borrowed licence. The host-vs-in-Wine choice is configurable, see [`config steam-wine-policy`](Usage-Steam-Wine). |
 | `-t, --platform <PLATFORM>` | Run this installed build for this launch: `linux` (native) or `windows` (via Proton on Linux, via the in-Wine Steam on macOS), overriding auto-detection and the [per-game platform](#per-game-platform). See [`launch-targets`](#launch-targets). `linux` can't be combined with `--proton`. `windows` for a game with no Windows build installed fails with error type `build_not_installed` (exit code 88) instead of falling back to the Linux build. |
-| `-m, --steam-mode <STEAM_MODE>` | Steam integration for a Windows build, for this launch only: `runtime` (in-Wine Steam), `host` (bridge to host Steam) or `none` (standalone). Overrides the configured [Steam-runtime policy](Usage-Windows-Steam-Runtime#steam-integration-policy). `host` implies `--steam`, `none` turns it off. On macOS only `runtime` is accepted. |
+| `-m, --steam-mode <STEAM_MODE>` | Steam integration for a Windows build, for this launch only: `wine` (Steam-Wine client), `host` (bridge to host Steam) or `none` (standalone). Overrides the configured [Steam-Wine policy](Usage-Steam-Wine#steam-integration-policy). `host` implies `--steam`, `none` turns it off. On macOS only `runtime` is accepted. |
 | `-n, --native-engine` | Route this launch through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only). Installs the plugin on first use. Conflicts with `--proton`/`--windows`. |
 | `-u, --umu` | Wrap this launch through the [umu-launcher](Usage-umu-launcher-Plugin) plugin (Proton via `umu-run`, Linux only). Installs the plugin on first use. Combine with `--proton` to pick the Proton build umu runs. Conflicts with `--windows`/`--native-engine`. |
 | `--umu-run <PATH>` | Run this launch through an existing umu-launcher, such as Heroic's: the executable (under any name) or a directory holding `umu-run`. Implies `--umu`. The plugin doesn't need to be enabled and nothing is downloaded. See [Using another umu](Usage-umu-launcher-Plugin#using-another-umu). |
@@ -45,7 +45,7 @@ Platform behavior:
 - **On Windows**, games always run natively (there is no Proton/Wine layer), so plain
   `aurelia play <APP_ID>` works and `--windows` is implied. The Linux-only flags are
   refused up front with an explanation: `--proton`, `--platform linux`,
-  `--steam-mode runtime`, `--umu` and `--native-engine`. For Steamworks/DRM, use
+  `--steam-mode wine`, `--umu` and `--native-engine`. For Steamworks/DRM, use
   `--steam` with your installed Steam client.
   A game that needs **administrator rights** (for example one with a kernel-level
   anti-cheat) is started again through the Windows **UAC prompt**, like Steam does. Declining
@@ -68,7 +68,7 @@ Platform behavior:
   executable, Aurelia runs the binary the bundle's `Info.plist` names in
   `CFBundleExecutable` (or the one named after the bundle), started in `/` like
   LaunchServices does. A Windows build only runs through the
-  [Windows Steam runtime](Usage-Windows-Steam-Runtime): plain `play` of a game installed as
+  [Steam-Wine](Usage-Steam-Wine): plain `play` of a game installed as
   a Windows build hands it to the in-Wine Steam (`steam.exe -applaunch`), so the runtime
   must be installed and its runner set. `--steam-mode host`/`none`, `--proton`,
   `--platform linux`, `--umu` and `--native-engine` are refused. `--steam` with a native
@@ -87,21 +87,21 @@ Steam integration (`--steam`):
 - **Standalone (default):** the game runs without a Steam client. Works for owned games with
   lenient DRM. Steam DRM and Steamworks online features are unavailable.
 - **With `--steam`:** Aurelia provides a real Steam client so DRM/Steamworks work. It resolves
-  the source from the [`steam-runtime-policy`](Usage-Windows-Steam-Runtime) (global default, or the
-  per-game policy set with `config game <id> --steam-runtime`):
+  the source from the [`steam-wine-policy`](Usage-Steam-Wine) (global default, or the
+  per-game policy set with `config game <id> --steam-wine`):
   - **`auto` (default):** use the **host** Steam client when one is installed (starting it
-    silently), otherwise fall back to the **Windows Steam runtime inside Wine** (see below).
-  - **`on`:** always use the in-Wine Steam runtime, even if a host Steam exists.
-  - **`off`:** host Steam only, never the in-Wine runtime.
+    silently), otherwise fall back to the **Steam-Wine inside Wine** (see below).
+  - **`on`:** always use the Steam-Wine client, even if a host Steam exists.
+  - **`off`:** host Steam only, never the Steam-Wine client.
 
   The in-Wine fallback requires the runtime to be installed first
-  (`aurelia steam-runtime install`). If neither a host Steam nor the in-Wine runtime is
+  (`aurelia steam-wine install`). If neither a host Steam nor the Steam-Wine client is
   available, the launch runs standalone and DRM-protected games will not start.
 
   **Which host Steam.** On Linux a host Steam counts as installed only when a real client is
   there: `steam` on `PATH`, a Steam folder with `steam.sh` or `ubuntu12_32/steam`, or the
   Flatpak `com.valvesoftware.Steam`. A leftover folder that only holds `steamapps` doesn't
-  count, so `auto` falls back to the in-Wine runtime instead. With several Steam installs
+  count, so `auto` falls back to the Steam-Wine client instead. With several Steam installs
   (native, Flatpak, Snap), Aurelia uses the one you signed in to most recently. To start it,
   Aurelia runs `flatpak run com.valvesoftware.Steam` for a Flatpak install, otherwise `steam`
   from `PATH`, otherwise the install's own `steam.sh`. It never runs `steam.sh` from inside a
@@ -132,9 +132,9 @@ forced onto Steam.
 aurelia play 1245620                 # native on Windows / auto on Linux, standalone
 aurelia play 1245620 --windows       # Windows host: force native execution
 aurelia play 1245620 --proton experimental   # Linux: pin a Proton version
-aurelia play 1245620 --steam         # real Steam integration (host, else in-Wine runtime)
+aurelia play 1245620 --steam         # real Steam integration (host, else Steam-Wine client)
 aurelia play 1245620 --platform linux        # Linux: run the native build
-aurelia play 1245620 --steam-mode runtime    # Linux/macOS: this launch via the in-Wine Steam
+aurelia play 1245620 --steam-mode wine    # Linux/macOS: this launch via the in-Wine Steam
 aurelia play 70 --umu-run ~/.config/heroic/tools/runtimes/umu/umu_run.py   # Linux: Heroic's umu
 aurelia play 1245620 -v              # show progress/debug logs while it launches
 ```
@@ -307,15 +307,15 @@ aurelia launch-targets <APP_ID> [-s] [--json]
 | --- | --- |
 | `-s, --steam` | Compute the default as for `play --steam`. |
 
-Targets are `linux`, `macos`, `windows-runtime`, `windows-host` and `windows-standalone`. A
-target that can't run yet names what it needs (`build`, `steam-runtime` or `host-steam`).
+Targets are `linux`, `macos`, `windows-wine`, `windows-host` and `windows-standalone`. A
+target that can't run yet names what it needs (`build`, `steam-wine` or `host-steam`).
 Each host lists only what it can run: on Linux `linux` and the three Windows targets, on
 Windows only `windows-host` and `windows-standalone`, on macOS only `macos` and
-`windows-runtime`. The `macos` target has no flags, since plain `play` picks the Mac build.
+`windows-wine`. The `macos` target has no flags, since plain `play` picks the Mac build.
 
 ```text
 Launch targets for Example Game (* = default):
-   windows-runtime      (needs steam-runtime)
+   windows-wine         (needs steam-wine)
  * windows-host         aurelia play 1245620 --platform windows --steam-mode host
    windows-standalone   aurelia play 1245620 --platform windows --steam-mode none
 ```

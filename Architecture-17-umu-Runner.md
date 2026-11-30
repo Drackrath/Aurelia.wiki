@@ -175,7 +175,7 @@ Under umu the launch still goes through every `WineTkgRunner` step, so Aurelia k
 what it does for a direct Proton launch:
 
 - `WineTkgRunner::prepare_prefix` runs unchanged: it creates the game prefix and the
-  game's `compatdata/<appid>` dir (or the game's custom prefix dir), starts the in-Wine Windows Steam runtime when the Steam
+  game's `compatdata/<appid>` dir (or the game's custom prefix dir), starts the in-Wine Steam-Wine when the Steam
   mode selects it, and writes `steam_appid.txt` if the game ships none.
 - `ResolveDllProvidersStage`, the prefix symlink step (when `use_symlinks_in_prefix`) and
   the `WINEDLLOVERRIDES`/`WINEDLLPATH` construction all run. There is no umu-specific skip.

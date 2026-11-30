@@ -8,7 +8,7 @@ These tests are the contract that any new runner (notably a **umu** runner) must
 
 Most tests use `tempfile::tempdir()` to fabricate on-disk layouts (Proton runner trees, Wine prefixes, Steam libraries) and assert on the resulting data structures or written files. Tests touching the async pipeline use `#[tokio::test]`.
 
-A second group drives the **real binary** as a subprocess (`env!("CARGO_BIN_EXE_aurelia")`) against a throwaway config directory: `cli_json_shapes.rs`, `config_game_linux_runtime.rs`, `config_game_prefix.rs`, `config_game_steam_runtime.rs`, `config_load_errors.rs`, `config_steam_runtime_runner.rs`, `login_warning.rs` and `session_encryption.rs`. Each sets `AURELIA_CONFIG_DIR` to a temp dir and `AURELIA_NO_DAEMON=1`, so the command neither forwards to a session daemon nor touches the user's config. None of them contacts Steam: they stop at config/session errors before any network call. `session_encryption.rs` additionally holds a Unix-only `daemon_e2e` module that spawns `aurelia daemon` with `AURELIA_DAEMON_SOCKET` pointing into the temp dir, waits for its socket and identity marker, and kills it on drop.
+A second group drives the **real binary** as a subprocess (`env!("CARGO_BIN_EXE_aurelia")`) against a throwaway config directory: `cli_json_shapes.rs`, `config_game_linux_runtime.rs`, `config_game_prefix.rs`, `config_game_steam_wine.rs`, `config_load_errors.rs`, `config_steam_wine_runner.rs`, `login_warning.rs` and `session_encryption.rs`. Each sets `AURELIA_CONFIG_DIR` to a temp dir and `AURELIA_NO_DAEMON=1`, so the command neither forwards to a session daemon nor touches the user's config. None of them contacts Steam: they stop at config/session errors before any network call. `session_encryption.rs` additionally holds a Unix-only `daemon_e2e` module that spawns `aurelia daemon` with `AURELIA_DAEMON_SOCKET` pointing into the temp dir, waits for its socket and identity marker, and kills it on drop.
 
 Files are prefixed by area (`cli_*`, `compat_*`, `config_*`, `launch_*`). Helpers shared between them live in `tests/common/mod.rs`, pulled in with `mod common;`: `aurelia(config_dir, args)` runs the binary with `AURELIA_CONFIG_DIR` and `AURELIA_NO_DAEMON=1` set, `stderr` and `out` turn captured output into text, and `json_path` / `vdf_path` escape a path for a JSON or VDF fixture so the fixtures also work with Windows backslashes.
 
@@ -45,8 +45,8 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 - `test_derive_runner_root_from_proton_script` (`:18`): a top-level `proton` script resolves to its directory.
 - `test_derive_runner_root_from_dir` (`:28`): a directory resolves to itself.
 
-### `tests/compat_steam_runtime_install.rs`
-**Subsystem:** Windows Steam runtime installer wiring (`src/core/runner.rs`: `build_runner_command`, `resolve_runner_opt`, `resolve_steam_runtime_wine`, `steam_runtime_runner_unset_msg`; `src/core/steam_host.rs`: `find_steam_exe_in_prefix`; `aurelia::launch::is_valid_setup_exe`).
+### `tests/compat_steam_wine_install.rs`
+**Subsystem:** Steam-Wine installer wiring (`src/core/runner.rs`: `build_runner_command`, `resolve_runner_opt`, `resolve_steam_wine_wine`, `steam_wine_runner_unset_msg`; `src/core/steam_host.rs`: `find_steam_exe_in_prefix`; `aurelia::launch::is_valid_setup_exe`).
 
 - Runner resolution for the installer (`:46`–`:146`): a Proton tree resolves to its bundled bare `files/bin/wine64` rather than `proton run`, while `build_runner_command` still yields `proton run` for games. Bare Wine trees and absolute wine paths are accepted; empty, unknown or non-Wine runners fail with an actionable error.
 - `SteamSetup.exe` cache validation (`:175`–`:199`): a PE file is accepted; an HTML error page, a truncated download, an empty or a missing file are rejected.
@@ -65,8 +65,8 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 - `clearing_unset_values_writes_nothing` (`:60`): clearing values that were never set leaves `config.json` untouched and creates no `user_apps.json`.
 - `set_then_clear_leaves_no_entry` (`:69`): setting then clearing leaves no `game_configs` entry for the app in `config.json`.
 
-### `tests/config_game_steam_runtime.rs`
-**Subsystem:** the `config game <appid> --steam-runtime <auto|on|off>` setter, `--launch-options`, and `user_apps.json` load hardening (binary-driven).
+### `tests/config_game_steam_wine.rs`
+**Subsystem:** the `config game <appid> --steam-wine <auto|on|off>` setter, `--launch-options`, and `user_apps.json` load hardening (binary-driven).
 
 - `enabling_writes_a_complete_valid_user_apps_entry` (`:26`): the setter writes a full `UserAppConfig` entry (every non-defaulted field present) that reads back through the CLI.
 - `prefix_mode_round_trips` (`:49`) / `off_and_auto_are_distinct` (`:60`): the per-game values persist and stay distinguishable.
@@ -85,10 +85,10 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 - `test_batman_path_resolution` (`:9`): builds a fake Steam library (manifest + nested `Win32/BatmanOrigins.exe`), deliberately corrupts `install_path`, then calls `internal_legacy_launch_adhoc` (`src/steam_client/process.rs:722`) and asserts the resolver still *finds* the exe (failure must not be "not found").
 - `test_colon_preservation_on_linux` (`:89`): `sanitize_install_dir` (`src/steam_client/mod.rs:207`) preserves `:` on Linux (sanitises on Windows). For an unknown id, `resolve_install_game_info` (`src/steam_client/manifests.rs:235`) returns the display name `App <id>` and no PICS `installdir`.
 
-### `tests/config_steam_runtime_runner.rs`
-**Subsystem:** the `config steam-runtime-runner` setter (binary-driven).
+### `tests/config_steam_wine_runner.rs`
+**Subsystem:** the `config steam-wine-runner` setter (binary-driven).
 
-- `setting_an_installed_runner_persists_and_reports_resolved_wine` (`:36`), `setting_an_uninstalled_runner_saves_but_warns_cleanly` (`:55`), `viewing_when_unset_explains_how_to_set_it` (`:79`), `empty_value_clears_the_runner` (`:90`), `install_without_a_runner_gives_actionable_guidance` (`:106`; on Linux and macOS it names `aurelia proton list` and `config steam-runtime-runner`, elsewhere the "only supported on Linux and macOS" error comes first).
+- `setting_an_installed_runner_persists_and_reports_resolved_wine` (`:36`), `setting_an_uninstalled_runner_saves_but_warns_cleanly` (`:55`), `viewing_when_unset_explains_how_to_set_it` (`:79`), `empty_value_clears_the_runner` (`:90`), `install_without_a_runner_gives_actionable_guidance` (`:106`; on Linux and macOS it names `aurelia proton list` and `config steam-wine-runner`, elsewhere the "only supported on Linux and macOS" error comes first).
 
 ### `tests/launch_dll_overrides.rs`
 **Subsystem:** `WINEDLLOVERRIDES` string construction (`build_dll_overrides`, `src/core/dll_overrides.rs:125`, called with a `DllOverrideInputs` struct).
@@ -169,13 +169,13 @@ Unit tests live next to the code they cover, in `<module>/tests/<topic>.rs` (see
 | `cli_json_shapes.rs` | Offline `--json` output shapes, bare-array library cache | `src/app/commands/`, `tests/snapshots/cli_json_shapes.txt` |
 | `compat_discovery.rs` | Runner component discovery & version parsing | `src/core/components.rs:40`, `:361` |
 | `compat_runner_root.rs` | Runner root inference | `src/core/runner.rs:497` |
-| `compat_steam_runtime_install.rs` | Steam runtime installer runner + setup cache | `src/core/runner.rs`, `src/core/steam_host.rs`, `src/launch/` (`is_valid_setup_exe`) |
+| `compat_steam_wine_install.rs` | Steam-Wine installer runner + setup cache | `src/core/runner.rs`, `src/core/steam_host.rs`, `src/launch/` (`is_valid_setup_exe`) |
 | `config_game_linux_runtime.rs` | `config game --linux-runtime` | `src/app/commands/config.rs`, `src/launch/linux_runtime.rs` |
 | `config_game_prefix.rs` | `config game --prefix` / `--no-prefix` | `src/app/commands/config.rs`, `src/core/paths.rs` |
-| `config_game_steam_runtime.rs` | `config game --steam-runtime`, `--launch-options`, `user_apps.json` hardening | `src/app/commands/config.rs`, `src/core/config.rs` |
+| `config_game_steam_wine.rs` | `config game --steam-wine`, `--launch-options`, `user_apps.json` hardening | `src/app/commands/config.rs`, `src/core/config.rs` |
 | `config_load_errors.rs` | Corrupt vs missing `config.json` | `src/core/config.rs` |
 | `config_path_resolution.rs` | Steam exe/install-dir resolution & sanitisation | `src/steam_client/process.rs:722`, `src/steam_client/mod.rs:207` |
-| `config_steam_runtime_runner.rs` | `config steam-runtime-runner` setter | `src/app/commands/config.rs` |
+| `config_steam_wine_runner.rs` | `config steam-wine-runner` setter | `src/app/commands/config.rs` |
 | `launch_dll_overrides.rs` | `WINEDLLOVERRIDES` construction | `src/core/dll_overrides.rs:125` |
 | `launch_dll_resolution.rs` | DLL provider resolution + report | `src/launch/dll_provider_resolver.rs:103` |
 | `launch_dxvk_evidence.rs` | Runtime graphics-layer log classification | `src/logging/wine_capture.rs:82` |

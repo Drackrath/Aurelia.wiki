@@ -21,7 +21,7 @@ The repository's own [README](https://github.com/Drackrath/Aurelia#readme) cover
 | [Quick-Start](Quick-Start) | Per-OS setup (Linux, Windows, macOS) and a condensed command cheat sheet |
 | [Features](Features) | What works today, area by area |
 | [Usage](Usage) | Full reference for every command and flag (index, with one page per area listed below) |
-| [Windows Steam Runtime](Windows-Steam-Runtime) | The self-contained Wine Steam prefix (`steam-runtime`): setup, requirements, troubleshooting |
+| [Steam-Wine setup guide](Steam-Wine) | The self-contained Wine Steam prefix (`steam-wine`): setup, requirements, troubleshooting |
 
 ### Usage reference pages
 
@@ -40,7 +40,7 @@ The repository's own [README](https://github.com/Drackrath/Aurelia#readme) cover
 - [Inventory, wallet & market](Usage-Inventory-Wallet-and-Market)
 - [Configuration](Usage-Configuration)
 - [Proton & Wine runtimes](Usage-Proton-and-Wine-Runtimes)
-- [Windows Steam runtime](Usage-Windows-Steam-Runtime)
+- [Steam-Wine](Usage-Steam-Wine)
 - [Luxtorpeda native-engine plugin (Linux only)](Usage-Luxtorpeda-Plugin)
 - [umu-launcher plugin (Linux only)](Usage-umu-launcher-Plugin)
 - [Launch scripts](Usage-Launch-Scripts)

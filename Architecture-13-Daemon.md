@@ -176,7 +176,7 @@ rather than the daemon's (see §3.2).
      forward to (or auto-spawn) the very daemon they may be about to terminate.
    - `login --web-token` (only writes the session file, and the token may come from the
      `AURELIA_WEB_TOKEN` env var, which an already-running daemon would not see).
-   - `steam-runtime install|repair|uninstall|login|stop`: they start the Windows Steam GUI
+   - `steam-wine install|repair|uninstall|login|stop`: they start the Windows Steam GUI
      under Wine and need the caller's live display environment.
    - `duplicates` (a local appmanifest scan) and `capabilities` (describes this binary).
    - `login --health` / `login --reconnect` / `login --json` are **not** interactive and
@@ -446,7 +446,7 @@ The connection is split into read/write halves with the writer behind an
 and is **not** in `must_run_locally`, so under normal operation it is forwarded to (and runs
 inside) the daemon process (`src/app/run.rs:61-121`, `src/app/run.rs:174-190`). Only
 `AURELIA_NO_DAEMON` and the local-only commands of §2.4 (interactive `login`,
-`kill`/`daemon stop|list`, the Steam-runtime GUI commands, …) run locally.
+`kill`/`daemon stop|list`, the Steam-Wine GUI commands, …) run locally.
 
 **Where does the umu/game process get spawned?** `cmd_play` (`src/app/commands/launch.rs:479`)
 calls `client.play_game(...)`, which spawns the runner child (umu / Proton / native) via the

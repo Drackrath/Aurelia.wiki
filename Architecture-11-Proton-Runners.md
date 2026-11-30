@@ -291,7 +291,7 @@ Three places use it:
    which runtime the launch will need and `ensure_linux_runtime` (`:65`) installs what is
    missing through `install_tool_app` (15-minute cap, `RuntimeEvent`s for the caller), when
    `linux_runtime_auto_install` is on. umu (`own_container`), a native Windows launch and the
-   in-Wine Steam runtime need none; a luxtorpeda launch (`RuntimeNeed.luxtorpeda`) first
+   Steam-Wine client need none; a luxtorpeda launch (`RuntimeNeed.luxtorpeda`) first
    fetches the plugin, then needs what its `toolmanifest.vdf` requires. See
    [05](Architecture-05-Steam-Library-Launch).
 2. **`ResolveLinuxRuntimeStage`** (`src/launch/stages/linux_runtime.rs`) picks a native
@@ -301,7 +301,7 @@ Three places use it:
    a `proton` program the one its `toolmanifest.vdf` requires (Proton's dir added to
    `STEAM_COMPAT_TOOL_PATHS`, `run` turned into `waitforexitandrun`). A luxtorpeda launch
    is wrapped the same way from its own `toolmanifest.vdf`. It skips umu launches and the
-   in-Wine Steam runtime, which needs the master prefix. See
+   Steam-Wine client, which needs the master prefix. See
    [09](Architecture-09-Launch-Pipeline) §3.4a and §3.10a.
 
 `play` and `config game` report the runtime in use (`runtime_reporter` in
@@ -324,7 +324,7 @@ The read-only input every runner receives. Fields:
 | `app` | `LibraryGame` | The game (`app_id`, `install_path`, etc.). |
 | `launch_info` | `LaunchInfo` | The chosen launch option: `executable`, `arguments`, `workingdir`, `target` (`WindowsProton` / `NativeLinux` / `NativeMacos`). |
 | `launcher_config` | `LauncherConfig` | Global config: `steam_library_path`, `proton_version`, `steam_prefix_mode`, `use_shared_compat_data`, `game_configs` (forced Proton, runner pin, custom `prefix_dir`), … |
-| `user_config` | `Option<UserAppConfig>` | Per-game overrides (graphics layers, env vars, launch options, Steam runtime policy, forced proton). |
+| `user_config` | `Option<UserAppConfig>` | Per-game overrides (graphics layers, env vars, launch options, Steam-Wine policy, forced proton). |
 | `proton_path` | `Option<String>` | The selected runtime **name or path** (passed to `resolve_runner`). |
 | `steam_enabled` | `bool` | Run with **real** Steam integration vs the standalone trap. |
 | `use_umu` / `umu_run` | `bool` / `Option<PathBuf>` | Set by `ResolveComponentsStage` when the umu-launcher plugin wraps the launch: `WineTkgRunner` then spawns `umu_run` instead of `proton run`. |
@@ -387,7 +387,7 @@ Directory: `src/launch/runners/wine_tkg/` (~1640 lines in four files):
 | File | Holds |
 | --- | --- |
 | `mod.rs` | `struct WineTkgRunner;` (`:14`) and its `Runner` impl (`:104`), `SteamLayout` (`:45`), `build_command`, `launch`, `effective_game_prefix`, `game_compat_data_path`, `forced_proton`, `resolve_proton_required`, `reclassify_after_grace` |
-| `prefix.rs` | `prepare_prefix` and the in-Wine Steam runtime (`prepare_steam_runtime`, `deploy_per_game_steam`, `start_background_steam`, `wait_for_steam_ready`, `resolve_background_steam_command`) |
+| `prefix.rs` | `prepare_prefix` and the Steam-Wine client (`prepare_steam_wine`, `deploy_per_game_steam`, `start_background_steam`, `wait_for_steam_ready`, `resolve_background_steam_command`) |
 | `env.rs` | `build_env` and one helper per variable block |
 | `steam_mode.rs` | `SteamMode`, `resolve_steam_mode`, `resolve_steam_mode_for` |
 
@@ -403,21 +403,18 @@ the compatdata path is `DIR` and the prefix mode is forced to `PerGame`, so Stea
 the custom prefix. `SteamMode` is one of:
 
 - `HostBridge`: bridge to the host Steam client through Proton's `lsteamclient`.
-- `InWineRuntime`: the Windows Steam installed inside Wine (`aurelia steam-runtime
+- `InWineSteam`: the Windows Steam installed inside Wine (`aurelia steam-wine
   install`), started in the background by `prepare_prefix`.
 - `Standalone`: no Steam client, the fake steam trap.
 
 `resolve_steam_mode_for` (`steam_mode.rs:46`) picks it from the per-game
-`SteamRuntimePolicy` (`Auto` falls back to the global one), `steam_enabled`, whether a
-host Steam client is installed (`host_steam_client_path`) and whether the in-Wine
-runtime is. Under `Auto` without `--steam`, a host Steam that is installed **and
+`SteamWinePolicy` (`Auto` falls back to the global one), `steam_enabled`, whether a
+host Steam client is installed (`host_steam_client_path`) and whether the Steam-Wine
+client is. Under `Auto` without `--steam`, a host Steam that is installed **and
 running** is bridged opportunistically.
 
-The per-game policy is the only per-game switch. A `user_apps.json` written by v0.2
-that still has `use_steam_runtime` keys is converted once when it is loaded
-(`convert_use_steam_runtime` / `fold_use_steam_runtime`, `src/core/config.rs:1075`,
-`:1092`, 7293793): the key is removed, `use_steam_runtime: true` on a missing or `Auto`
-policy becomes `steam_runtime_policy: "Enabled"`, and the file is written back.
+The per-game policy is the only per-game switch. Older `steam_runtime_*` keys
+are not migrated; set them again under the `steam_wine_*` names.
 
 ### 4.1 Resolving the runtime
 
@@ -487,8 +484,8 @@ Three private helpers establish which runtime to use:
    `compat_data_path`). The latter is required because Proton's `setup_prefix` opens
    `$STEAM_COMPAT_DATA_PATH/pfx.lock` with `O_CREAT` and aborts with ENOENT if the
    directory doesn't exist (`prefix.rs:31`).
-3. **The in-Wine Steam runtime** (only in `SteamMode::InWineRuntime`,
-   `prepare_steam_runtime`, `prefix.rs:67`): runs a
+3. **The Steam-Wine client** (only in `SteamMode::InWineSteam`,
+   `prepare_steam_wine`, `prefix.rs:67`): runs a
    headless Windows Steam *inside the prefix* so Steamworks and Steam DRM work
    without a host client.
    - In `Shared` mode it reuses the master Steam dir + master wineprefix. In
@@ -502,9 +499,9 @@ Three private helpers establish which runtime to use:
      `-nofriendsui`/`-nochatui`/`-no-browser`/`-disable-overlay`/`-noopenvr`/`-bigpicture`).
    - If Steam isn't already running in the prefix, spawns it under a **bare
      wine**, never the game's `proton run` wrapper: `resolve_background_steam_command`
-     (`prefix.rs:471`) uses the configured `steam_runtime_runner`, else the game runner if it
+     (`prefix.rs:471`) uses the configured `steam_wine_runner`, else the game runner if it
      is wine-tkg / plain Wine, else a Proton tree's bundled `files/bin/wine64`, and
-     errors otherwise. `ensure_steam_runtime_prefix_libs` first copies the runner's
+     errors otherwise. `ensure_steam_wine_prefix_libs` first copies the runner's
      DXVK/VKD3D PE libs into the prefix for Steam's CEF UI. The process gets
      `WINEPREFIX`, a big `WINEDLLOVERRIDES` set (`n,b` for steam/tier0/vstdlib,
      `lsteamclient` disabled, overlay native), `STEAM_DISABLE_BROWSER`,
@@ -533,7 +530,7 @@ Three private helpers establish which runtime to use:
 | `SteamAppId` / `SteamGameId` | app id |
 | `STEAM_COMPAT_APP_ID` | app id |
 | `WINEPREFIX` | effective game prefix |
-| `STEAM_COMPAT_DATA_PATH` | `<game library>/steamapps/compatdata/<appid>` (`SteamLayout::derive` → `game_library_root` → `game_compat_data_path`, `mod.rs:272`), or, in `InWineRuntime` + `Shared` mode, the master prefix's parent when the master prefix is a Proton-style `<dir>/pfx`. With a custom prefix it is the game's `prefix_dir` |
+| `STEAM_COMPAT_DATA_PATH` | `<game library>/steamapps/compatdata/<appid>` (`SteamLayout::derive` → `game_library_root` → `game_compat_data_path`, `mod.rs:272`), or, in `InWineSteam` + `Shared` mode, the master prefix's parent when the master prefix is a Proton-style `<dir>/pfx`. With a custom prefix it is the game's `prefix_dir` |
 | `SteamUser` | session steam id (if logged in) |
 | `SteamAppUser` | session account name (if logged in) |
 
@@ -549,7 +546,7 @@ Three private helpers establish which runtime to use:
   is installed (`steam_client_installed`: `ubuntu12_32/steam`, `steam.sh` or
   `steam.exe` under the root, `steam` on `PATH`, or the Flatpak app dir), not just a
   leftover data dir. If it vanished mid-launch, falls back to the trap.
-- `InWineRuntime` → the in-prefix Steam dir (the master Steam dir in `Shared` mode,
+- `InWineSteam` → the in-prefix Steam dir (the master Steam dir in `Shared` mode,
   `<prefix>/drive_c/Program Files (x86)/Steam` in `PerGame` mode), else the trap.
 - `Standalone` → the **fake steam trap** (`insert_fake_steam_trap`, `runner.rs:64`,
   over `crate::core::steam_host::setup_fake_steam_trap`, `src/core/steam_host.rs:7`): a

@@ -14,7 +14,7 @@ Aurelia stores its data under the user config directory (override it with
 | `session.json` | Persisted login session (refresh token). Encrypted with a key held in the OS keyring when one is available, otherwise plaintext with owner-only permissions. See [Session storage](Usage-Authentication#session-storage). |
 | `machine_tokens.json` | Steam Guard machine tokens, so logins on this machine don't ask for a code again. Owner-only (`0600`). See [Session storage](Usage-Authentication#session-storage). |
 | `library_cache.json` | Your owned games from the last successful library fetch, with the SteamID of the account they belong to. If the owned-games fetch fails during a session, only a cache written by the signed-in account is used. Older caches without the SteamID still load for display. |
-| `user_apps.json` | Per-game Steam settings set with [`config game`](Usage-Configuration#config-game), such as launch options and the Steam-runtime policy. |
+| `user_apps.json` | Per-game Steam settings set with [`config game`](Usage-Configuration#config-game), such as launch options and the Steam-Wine policy. |
 | `install_backlog.json` | The [install backlog](Usage-Installation-and-Maintenance#install-backlog): installs that are paused, stopped or interrupted, with the options they were started with and how far they got. Written atomically. |
 | `images/` | Cached cover/header artwork (`<APP_ID>_library.jpg`). |
 | `info_cache/` | Cached `info` metadata (`<APP_ID>.<LANGUAGE>.<COUNTRY>.json`), TTL via `AURELIA_INFO_CACHE_TTL` (default 6h). |
@@ -38,6 +38,6 @@ rejects. Rewriting a config or Steam file keeps its permissions and owner.
 `config.json` may contain settings this build doesn't know, for example ones written by a
 newer Aurelia. They are kept when the configuration is saved.
 
-The [Windows Steam runtime](Usage-Windows-Steam-Runtime) keeps every `repair` backup of its
+The [Steam-Wine](Usage-Steam-Wine) keeps every `repair` backup of its
 master prefix as a timestamped `.bak-<unix-time>` sibling. Nothing deletes them except
-`steam-runtime uninstall`.
+`steam-wine uninstall`.

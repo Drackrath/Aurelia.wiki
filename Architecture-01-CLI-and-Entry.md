@@ -38,7 +38,7 @@ calls `app::run::main()`. Everything else that belongs to the binary only lives 
   reader (`read_line_opt`) and `user_path` (relative paths against the client's cwd).
 - `mod cli` (dir `src/app/cli/`): the clap tree. `mod.rs` holds `Cli`, `Command`,
   `DaemonCommand` and `LoginArgs`; the per-group enums and arg structs sit in `args.rs`
-  (value enums), `cloud.rs`, `compat.rs` (Proton, steam-runtime, luxtorpeda, umu, scripts),
+  (value enums), `cloud.rs`, `compat.rs` (Proton, steam-wine, luxtorpeda, umu, scripts),
   `config.rs`, `depots.rs`, `install.rs`, `library.rs`, `social.rs` and `workshop.rs`, all
   re-exported from `mod.rs`.
 - `mod commands` (dir `src/app/commands/`): the `cmd_*` handlers, one file per domain, with
@@ -341,7 +341,7 @@ main()  (src/main.rs:6)
 
 `must_run_locally` (`src/app/run.rs:61`): interactive `login` (needs the real tty to
 mask the password, as forwarding would echo it), `login --web-token` (only writes the
-session file, and the token may come from `AURELIA_WEB_TOKEN`), the `steam-runtime`
+session file, and the token may come from `AURELIA_WEB_TOKEN`), the `steam-wine`
 `install`/`repair`/`uninstall`/`login`/`stop` flows (they open GUI windows and need the
 caller's display env), `duplicates` (a local disk scan), `capabilities`, plus `kill` and
 `daemon stop|list` (manage local OS processes and must never forward to a daemon they may
@@ -353,7 +353,7 @@ terminate). `login --json`/`--health`/`--reconnect` still forward.
 `output::user_path`: `play --proton`/`--script`/`--umu-run`, `image -o`, `depots download -o`, the `library` of
 `move`/`relink`/`import`, `install`/`downgrade --library`, `cloud sync --path`,
 `luxtorpeda path`/`umu path`, `config game --proton`/`--launch-script`/`--prefix` and
-`config steam-runtime-runner`. A `--proton` or runner value without a `/` or `\` is a
+`config steam-wine-runner`. A `--proton` or runner value without a `/` or `\` is a
 runtime name and stays as is. Inside the daemon the base is the forwarding client's
 working directory (sent in the request header), otherwise the process's own. Then a
 single big `match cli.command`
@@ -404,7 +404,7 @@ Defined under `src/app/` (clap types in `src/app/cli/`, line numbers within the 
 | `Command` | `src/app/cli/mod.rs:52` | All top-level subcommands |
 | `DaemonCommand` / `LoginArgs` | `src/app/cli/mod.rs:570` / `582` | `daemon` subcommands, `login` flags |
 | `ConfigCommand` / `GameConfigArgs` | `src/app/cli/config.rs:10` / `186` | `config` subcommands, the grouped `config game` flags |
-| `ProtonCommand` / `LuxtorpedaCommand` | `src/app/cli/compat.rs:8` / `67` | Runtime and plugin subcommand enums (also `SteamRuntimeCommand`, `UmuCommand`, `ScriptsCommand`) |
+| `ProtonCommand` / `LuxtorpedaCommand` | `src/app/cli/compat.rs:8` / `67` | Runtime and plugin subcommand enums (also `SteamWineCommand`, `UmuCommand`, `ScriptsCommand`) |
 | `FriendsCommand` / `MarketCommand` / `ChatCommand` | `src/app/cli/social.rs:6` / `18` / `44` | Per-group subcommand enums |
 | `CloudCommand` / `WorkshopCommand` | `src/app/cli/cloud.rs:10` / `src/app/cli/workshop.rs:8` | Per-group subcommand enums |
 | `InstallArgs` / `InstallAction` | `src/app/cli/install.rs:10` / `47` | `install`'s positional-vs-subcommand args |
@@ -526,10 +526,10 @@ at `src/steam_client/process.rs:688-701`).
 | `-N/--no-update` (alias `--noupdate`) | `no_update` | Skip the pre-launch update check. **Ignored for Family-Shared games** (update is mandatory, `src/app/commands/launch.rs:720`) |
 | `--umu-run <PATH>` / `--umu-env KEY=VALUE` | `umu_run` / `umu_env` | v0.4.1: run this launch through an existing umu-launcher (for example Heroic's `umu_run.py`; a file or a directory holding `umu-run`) and pass umu variables, repeatable, which override Aurelia's own `GAMEID`/`PROTONPATH`. Both imply `--umu` and travel as `PipelineContext.umu_request` (`compat::umu::UmuRequest`). See [17](Architecture-17-umu-Runner) |
 
-On macOS (v0.4.0) a Windows build runs only through the in-Wine Steam runtime:
+On macOS (v0.4.0) a Windows build runs only through the Steam-Wine client:
 `mac_steam_mode` (`src/app/commands/launch.rs:35`) turns a missing `--steam-mode` into
-`runtime` and refuses `host`/`none`, and `ensure_master_steam_runtime` (`:47`) fails early
-when no `config steam-runtime-runner` is set or the Windows Steam runtime isn't installed.
+`wine` and refuses `host`/`none`, and `ensure_master_steam_wine` (`:47`) fails early
+when no `config steam-wine-runner` is set or the Steam-Wine isn't installed.
 A native macOS build runs directly (`NativeRunner`, an `.app` bundle through its
 `CFBundleExecutable`).
 

@@ -1,6 +1,6 @@
 # Proton & Wine runtimes
 
-> Part of the **[Usage reference](Usage)**. · ← Previous: [Configuration](Usage-Configuration) · Next: [Windows Steam runtime](Usage-Windows-Steam-Runtime) →
+> Part of the **[Usage reference](Usage)**. · ← Previous: [Configuration](Usage-Configuration) · Next: [Steam-Wine](Usage-Steam-Wine) →
 
 Download and manage the Proton/Wine runtimes games launch through. Three sources are
 supported:
@@ -26,7 +26,7 @@ The **global default** runtime is used when a game has no per-game version
 > **Linux only.** Proton and Wine runners are Linux binaries. On Windows and macOS,
 > `proton install` and `proton anticheat` refuse with an explanation and download nothing,
 > while `proton list` and `proton default` still work but print a note. (On macOS, Windows
-> builds run through the [Windows Steam runtime](Usage-Windows-Steam-Runtime#macos) with a
+> builds run through the [Steam-Wine](Usage-Steam-Wine#macos) with a
 > macOS Wine build instead.)
 
 > **Steam Linux Runtime.** Like Steam, [`play`](Usage-Launching#steam-linux-runtime) runs

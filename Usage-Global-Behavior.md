@@ -81,13 +81,13 @@
 - **Relative paths:** Path arguments such as `--library`, `move <LIBRARY>`, `play --script`,
   `cloud sync --path` or `config game --launch-script` may be relative. They are resolved
   against the folder you ran `aurelia` in, also when the command runs in the session daemon.
-  A `--proton` or `config steam-runtime-runner` value counts as a path only when it contains
+  A `--proton` or `config steam-wine-runner` value counts as a path only when it contains
   a `/` (or `\`); a plain runtime name is kept as is.
 - **`AURELIA_CDN_CONCURRENCY`:** how many chunk requests a depot download keeps in flight
   (default 16, clamped to 1–64). See
   [Download behaviour](Usage-Installation-and-Maintenance#download-behaviour).
 - **`AURELIA_DIAGNOSE_INSTALL=1`:** opt-in diagnostic mode for the
-  [Windows Steam runtime](Usage-Windows-Steam-Runtime) install/repair flow, which runs the installer
+  [Steam-Wine](Usage-Steam-Wine) install/repair flow, which runs the installer
   with verbose `WINEDEBUG` and captures output to a timestamped log under
   `~/.config/Aurelia/logs/`. No effect on normal game launches.
 

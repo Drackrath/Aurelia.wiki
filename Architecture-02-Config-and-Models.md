@@ -79,7 +79,7 @@ newer fields, so older `config.json` files keep loading (tests in
 | `steam_library_path` | `String` | required | auto-detected (see below) | Root Steam library Aurelia reads/writes games under. |
 | `proton_version` | `String` | required | `"experimental"` | **Global default Proton** used for Windows games when no per-game override is set. |
 | `chat_presence` | `ChatPresence` | `Offline` | `Offline` | Persona state for the session daemon. `persona_state()` → `7` (offline) / `1` (online) (`config.rs:118`). |
-| `steam_runtime_runner` | `PathBuf` | `""` (empty) | empty | Path to the Steam Linux Runtime (Soldier/Sniper) entry-point script wrapping the Proton call. |
+| `steam_wine_runner` | `PathBuf` | `""` (empty) | empty | Wine/Proton runner that hosts the Steam-Wine client (`config steam-wine-runner`). |
 | `steam_prefix_mode` | `SteamPrefixMode` | `Shared` | `Shared` | Whether one master WINEPREFIX is shared or each game gets its own compatdata prefix. |
 | `enable_cloud_sync` | `bool` | required | `true` | Global switch for Steam Cloud sync around `play` (down before, up after). Set with `config cloud-sync on\|off`. A game's `GameConfig.cloud_sync` overrides it; `cloud sync` (the manual command) works either way. |
 | `use_shared_compat_data` | `bool` | `false` | `false` | Share a single `compatdata` dir across games. |
@@ -93,7 +93,7 @@ newer fields, so older `config.json` files keep loading (tests in
 | `language` | `Option<String>` | `None` | `None` | Default Steam API language *name* (e.g. `"german"`) for store text and achievements. `None` → the system locale (`core::locale`), else `"english"`. |
 | `country` | `Option<String>` | `None` | `None` | Default store price country (ISO code, e.g. `"DE"`), added in v0.1.37-2. `None` → the system locale's region, else `"US"`. Set with `config country`. |
 | `proxy` | `ProxyConfig` | empty | empty | `url` / `no_proxy` for all HTTP(S) traffic, installed as proxy env vars at startup (`core::net`). |
-| `steam_runtime_policy` | `SteamRuntimePolicy` | `Auto` | `Auto` | Global default for games whose own policy is `Auto` (host Steam vs. in-Wine Steam runtime). |
+| `steam_wine_policy` | `SteamWinePolicy` | `Auto` | `Auto` | Global default for games whose own policy is `Auto` (host Steam vs. Steam-Wine client). |
 | `install_resume` | `InstallResume` | `Manual` | `Manual` | Whether the daemon resumes interrupted installs on start (`Auto`) or waits for `install resume`. |
 | `shader_precache` | `ShaderPrecache` | `Auto` | `Auto` | Vulkan shader pre-caching before `play` (`Auto` / `Off`). |
 | `hide_uninstalled_launch_options` | `bool` | `default_true` | `true` | Hide launch options whose target isn't installed. |
@@ -184,7 +184,7 @@ result is refused. A game with a custom prefix is always treated as per-game: se
 - **Unknown keys are kept on save.** `LauncherConfig`, `GameConfig`, `ProxyConfig`, `UserAppConfig`, `SteamLaunchConfig` and `GraphicsLayerConfig` each carry an `extra: ExtraKeys` field (`ExtraKeys` = `serde_json::Map<String, serde_json::Value>`, `models.rs:42`) marked `#[serde(flatten)]`. Keys this build does not know (written by a newer Aurelia, or by a driver) land there on load and are written back on save, so a load/save round trip no longer drops them. A file with only known keys gains none (tests in `src/core/config/tests/unknown_keys.rs`).
 - **One-time conversions on load.** Two old on-disk forms are rewritten the first time they are read; a failed rewrite is only logged, and the converted value is used either way:
   - `library_cache.json` as a bare `Vec<OwnedGame>` array (v0.2.5): `convert_bare_library_cache` (`config.rs:743`) wraps it as `LibraryCache { steam_id: None, games }`. With no owner recorded, `load_library_cache_for` returns nothing from it until the next successful fetch.
-  - `user_apps.json` entries with the v0.2 `use_steam_runtime` bool: `convert_use_steam_runtime` (`config.rs:1075`) removes the key (`fold_use_steam_runtime`, `:1092`); `use_steam_runtime: true` on an entry whose `steam_runtime_policy` is missing or `Auto` becomes `steam_runtime_policy: "Enabled"`, any other combination just drops the key.
+  - `user_apps.json` entries with the v0.2 `use_steam_wine` bool: `convert_use_steam_wine` (`config.rs:1075`) removes the key (`fold_use_steam_wine`, `:1092`); `use_steam_wine: true` on an entry whose `steam_wine_policy` is missing or `Auto` becomes `steam_wine_policy: "Enabled"`, any other combination just drops the key.
 - `session.json` is owner-only (`0600`) on unix because it holds a long-lived Steam refresh token: `save_session_to` writes it with `write_json_private` (`config.rs:537`).
 - `save_session` delegates to `save_session_to(path, session, encrypt, key)`. With encryption active and no keyring key, it refuses to write when the file on disk is already an encrypted envelope (the file stays untouched and the caller gets an error naming `aurelia logout`), and only writes plaintext when nothing was encrypted before.
 - Steam Guard machine tokens live in `machine_tokens.json` in the config dir (`guard_data_path`). `migrate_guard_data` copies steam-vent's old cache file once and chmods both to `0600`; with no old file it pre-creates an owner-only `{}` so later plain writes keep the mode.
@@ -230,7 +230,7 @@ struct read on every launch.
 | --- | --- | --- |
 | `launch_options` | `String` | Steam-style launch options, e.g. `"-novid"` or `"PROTON_LOG=1 gamemoderun %command% -novid"`. Set with `config game --launch-options`; applied by the `UserLaunchOptions` pipeline stage (env, wrappers, extra args). |
 | `env_variables` | `HashMap<String,String>` | Custom env, e.g. `{"MANGOHUD":"1"}`. Injected into the launch env. |
-| `steam_runtime_policy` | `SteamRuntimePolicy` | `Auto` / `Enabled` / `Disabled` (`models.rs:15`). The only Steam-runtime switch: a v0.2 `use_steam_runtime` key is folded into it on load (see [Serialization notes](#serialization-notes)). |
+| `steam_wine_policy` | `SteamWinePolicy` | `Auto` / `Enabled` / `Disabled` (`models.rs:15`). The only Steam-Wine switch: a v0.2 `use_steam_wine` key is folded into it on load (see [Serialization notes](#serialization-notes)). |
 | `steam_prefix_mode` | `SteamPrefixMode` | Per-game override of the global prefix mode. |
 | `steam_launch_config` | `SteamLaunchConfig` | Which Steam UI components to suppress (`models.rs:23`): `no_browser`, `no_friends_ui`, `no_overlay`, `no_chat_ui` (all default true), `no_vr`, `big_picture` (default false). |
 | `graphics_layers` | `GraphicsLayerConfig` | DXVK/VKD3D/NVAPI wiring (`models.rs:79`): `dxvk_enabled`, `vkd3d_proton_enabled`, `vkd3d_enabled`, `nvapi_enabled` (default true), `graphics_backend_policy`, `d3d12_policy`, `use_symlinks_in_prefix`, custom DXVK/VKD3D paths. |
@@ -238,7 +238,7 @@ struct read on every launch.
 | `hidden`, `favorite` | `bool` | Library UI flags (future use). |
 | `extra` | `ExtraKeys` | Unknown keys, kept on save (also on `SteamLaunchConfig` and `GraphicsLayerConfig`). |
 
-Supporting policy enums: `SteamRuntimePolicy` (`models.rs:15`),
+Supporting policy enums: `SteamWinePolicy` (`models.rs:15`),
 `GraphicsBackendPolicy` (`models.rs:63`: `Auto`/`WineD3D`/`DXVK`),
 `D3D12ProviderPolicy` (`models.rs:71`: `Auto`/`Vkd3dProton`/`Vkd3dWine`).
 
@@ -309,7 +309,7 @@ Who reads/writes config and models (paths relative to the repository root):
 **Reads `UserAppConfig` on the launch path**
 - `src/app/commands/launch.rs:821`: `load_user_configs()` in `cmd_play`.
 - `src/steam_client/process.rs:563` (native Windows `launch_options`), `:554` (native Windows `env_variables`).
-- `src/launch/runners/wine_tkg/`: `steam_runtime_policy` (`steam_mode.rs:55`), `steam_launch_config` (`prefix.rs:218`, `env.rs:55`), `graphics_layers` (`env.rs:50`), `gpu_preference` (`env.rs:500`, `insert_gpu_preference`), `env_variables` (`env.rs:591`). `launch_options` is applied by `src/launch/stages/user_launch_options.rs:178`.
+- `src/launch/runners/wine_tkg/`: `steam_wine_policy` (`steam_mode.rs:55`), `steam_launch_config` (`prefix.rs:218`, `env.rs:55`), `graphics_layers` (`env.rs:50`), `gpu_preference` (`env.rs:500`, `insert_gpu_preference`), `env_variables` (`env.rs:591`). `launch_options` is applied by `src/launch/stages/user_launch_options.rs:178`.
 - `src/launch/runners/luxtorpeda.rs:75` (`env_variables`).
 
 **Runner abstraction**: `src/launch/runners/runner.rs:94` defines the `Runner` trait (`prepare_prefix` / `build_env` / `build_command` / `launch`) and `LaunchContext` (`:8`), which carries both `launcher_config: LauncherConfig` and `user_config: Option<UserAppConfig>`. Every backend (WineTkg, Luxtorpeda, Native) consumes config through this context.
@@ -335,7 +335,7 @@ This is the map for adding a **umu** runner.
 | `forced_proton_version` | `GameConfig` (`config.rs:35`) | Per-game Proton pin (overrides global). |
 | `platform_preference` | `GameConfig` (`config.rs:36`) | Force windows/linux. |
 | `runner` (`GameRunner`) | `GameConfig` (`config.rs:41`, enum `:78`) | **Per-game backend selector: the field a umu runner extends.** |
-| `steam_prefix_mode`, `use_shared_compat_data`, `steam_runtime_runner` | `LauncherConfig` | Prefix/runtime wiring consumed by WineTkg. |
+| `steam_prefix_mode`, `use_shared_compat_data`, `steam_wine_runner` | `LauncherConfig` | Prefix/runtime wiring consumed by WineTkg. |
 | `prefix_dir` | `GameConfig` (`config.rs:61`) | Custom compatdata folder; replaces the library's `compatdata/<appid>` for this game. |
 | `luxtorpeda_enabled` / `luxtorpeda_path` | `LauncherConfig` | Precedent for a plugin-style optional runner (master toggle + external-install path). |
 
@@ -343,7 +343,7 @@ This is the map for adding a **umu** runner.
 - `UserAppConfig.launch_options` (`models.rs:125`): parsed and applied by `UserLaunchOptionsStage` (`src/launch/stages/user_launch_options.rs`).
 - `UserAppConfig.env_variables` (`models.rs:126`): merged into the launch env.
 - `UserAppConfig.graphics_layers` (`models.rs:134`): DXVK/VKD3D/NVAPI wiring, which umu/Proton bundles itself, so a umu runner may want to defer to umu rather than re-applying them.
-- `UserAppConfig.steam_runtime_policy` (`models.rs:128`): note umu manages its own Steam Linux Runtime, so this likely becomes a no-op or override under a umu runner.
+- `UserAppConfig.steam_wine_policy` (`models.rs:128`): note umu manages its own Steam Linux Runtime, so this likely becomes a no-op or override under a umu runner.
 
 ### Where a umu runner would slot in
 1. **Add a runner implementation** alongside `wine_tkg/` / `luxtorpeda.rs` in `src/launch/runners/` implementing the `Runner` trait (`runner.rs:94`). umu would set `WINEPREFIX`/`GAMEID`/`PROTONPATH`/`STORE` env and invoke the `umu-run` binary in `build_command`/`build_env`.

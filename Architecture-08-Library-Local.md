@@ -358,7 +358,7 @@ Prefix resolution is **not** in these modules. It is `paths::steam_wineprefix_fo
   `get_master_steam_config().wine_prefix` (`src/core/steam_host.rs:680`).
 
 The prefix path is selected per app from `LauncherConfig` (custom prefix) and
-`UserConfigStore` (steam-runtime policy + prefix mode). The launch pipeline calls
+`UserConfigStore` (steam-wine policy + prefix mode). The launch pipeline calls
 `wineprefix_for_game` in `prepare_prefix` (`src/launch/stages/prepare_prefix.rs:33`).
 
 ### 6.3 Branch / owner signals umu should respect

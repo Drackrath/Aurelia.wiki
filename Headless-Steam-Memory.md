@@ -2,7 +2,7 @@
 
 How much RAM a Steam client uses as a background service, with and without headless mode
 (`aurelia config steam-headless`, see the [setup tutorial](Headless-Steam-Setup)). Measured for both clients Aurelia can start: the host
-Linux Steam and the in-Wine Steam of the [Windows Steam runtime](Usage-Windows-Steam-Runtime).
+Linux Steam and the in-Wine Steam of the [Steam-Wine](Usage-Steam-Wine).
 
 ## Results
 
@@ -157,9 +157,9 @@ process and the crash reporter, so only the wrapper and one helper remain.
   - The CEF helper is started with trimmed flags.
 - **In-Wine Steam**:
   - Aurelia owns this prefix, so it swaps `steamwebhelper.exe` for a small wrapper that adds the trimmed flags. It also swaps in the stand-in page.
-  - The originals are kept and restored when headless is turned off, or when `steam-runtime login` needs the real UI.
+  - The originals are kept and restored when headless is turned off, or when `steam-wine login` needs the real UI.
   - The tray icon is hidden, because clicking it would open a UI that doesn't exist.
-    `aurelia steam-runtime tray show|hide|auto` overrides this. `auto` is the default and
+    `aurelia steam-wine tray show|hide|auto` overrides this. `auto` is the default and
     hides the icon only when headless. A change takes effect the next time the in-Wine Steam
     starts.
 
@@ -171,8 +171,8 @@ tickets, cloud, and launching games.
 ```bash
 aurelia config steam-headless true     # or false for Valve's UI
 
-aurelia steam-runtime start            # in-Wine Steam; returns once signed in
-aurelia steam-runtime stop
+aurelia steam-wine start            # in-Wine Steam; returns once signed in
+aurelia steam-wine stop
 
 aurelia host-steam start               # host Steam; returns once signed in
 aurelia host-steam stop

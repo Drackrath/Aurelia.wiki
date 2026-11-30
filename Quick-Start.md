@@ -64,11 +64,11 @@ aurelia play <appid> --steam      # uses the host Steam client if installed
 Without a host Steam, set up the self-contained in-Wine Steam once:
 
 ```bash
-aurelia config steam-runtime-runner <runner>
-aurelia steam-runtime install     # sign in inside the window that opens
+aurelia config steam-wine-runner <runner>
+aurelia steam-wine install     # sign in inside the window that opens
 ```
 
-See [Windows Steam Runtime](Windows-Steam-Runtime).
+See [Steam-Wine](Steam-Wine).
 
 **Optional:** [umu-launcher](Usage-umu-launcher-Plugin) and
 [Luxtorpeda](Usage-Luxtorpeda-Plugin) plugins, and [launch scripts](Usage-Launch-Scripts)
@@ -83,7 +83,7 @@ for `gamemoderun`, `mangohud` or `gamescope`.
 
 ## Windows
 
-Games run natively. Proton, `steam-runtime`, umu and Luxtorpeda are Linux-only and refuse
+Games run natively. Proton, `steam-wine`, umu and Luxtorpeda are Linux-only and refuse
 with an explanation.
 
 **1. Install**: download `aurelia_windows_x86_64.exe` (or `_arm64`) from the
@@ -108,7 +108,7 @@ close and reopen it.
 ## macOS
 
 Native macOS builds of games install and launch directly (app bundles included). Windows
-builds go through the in-Wine Steam runtime on a native Wine build (GPTK, CrossOver or Wine
+builds go through the Steam-Wine client on a native Wine build (GPTK, CrossOver or Wine
 Staging). Proton, umu and Luxtorpeda are Linux-only.
 
 **1. Install**: download `aurelia_macos_arm64` (Apple Silicon) or `aurelia_macos_x86_64`
@@ -132,11 +132,11 @@ aurelia play <appid> --steam                  # games that need the Steam client
 **3. Windows games** (optional)
 
 ```bash
-aurelia config steam-runtime-runner <wine>    # path or name of your Wine build
-aurelia steam-runtime install                 # sign in inside the window that opens
+aurelia config steam-wine-runner <wine>    # path or name of your Wine build
+aurelia steam-wine install                 # sign in inside the window that opens
 ```
 
-See [Windows Steam Runtime](Windows-Steam-Runtime).
+See [Steam-Wine](Steam-Wine).
 
 ---
 

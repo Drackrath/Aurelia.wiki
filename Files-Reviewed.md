@@ -33,7 +33,7 @@ Tick a box by replacing `⬜` with `✅`.
 | [RELEASE.md](Releasing) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [SECURITY.md](https://github.com/Drackrath/Aurelia/blob/main/SECURITY.md) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [USAGE.md](Usage) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [WINDOWS_STEAM_RUNTIME.md](Windows-Steam-Runtime) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [Steam-Wine setup guide](Steam-Wine) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 
 ## Repository configuration (11)
 
@@ -483,12 +483,12 @@ Tick a box by replacing `⬜` with `✅`.
 | [tests/common/mod.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/common/mod.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/compat_discovery.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/compat_discovery.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/compat_runner_root.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/compat_runner_root.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [tests/compat_steam_runtime_install.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/compat_steam_runtime_install.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [tests/compat_steam_wine_install.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/compat_steam_wine_install.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/config_game_prefix.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/config_game_prefix.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [tests/config_game_steam_runtime.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/config_game_steam_runtime.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [tests/config_game_steam_wine.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/config_game_steam_wine.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/config_load_errors.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/config_load_errors.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/config_path_resolution.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/config_path_resolution.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
-| [tests/config_steam_runtime_runner.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/config_steam_runtime_runner.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
+| [tests/config_steam_wine_runner.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/config_steam_wine_runner.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/launch_dll_overrides.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/launch_dll_overrides.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/launch_dll_resolution.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/launch_dll_resolution.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |
 | [tests/launch_dxvk_evidence.rs](https://github.com/Drackrath/Aurelia/blob/main/tests/launch_dxvk_evidence.rs) ★ | ⬜ | ⬜ | ⬜ | ⬜ |

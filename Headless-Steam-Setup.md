@@ -11,7 +11,7 @@ that signs Steam in with your Aurelia login. It uses about 70 % less RAM: see
 One setting controls both clients Aurelia can start:
 
 - **Host Steam**: your normal Linux Steam install.
-- **In-Wine Steam**: the Steam inside Aurelia's [Windows Steam runtime](Usage-Windows-Steam-Runtime).
+- **In-Wine Steam**: the Steam inside Aurelia's [Steam-Wine](Usage-Steam-Wine).
 
 ## 1. Common steps
 
@@ -58,11 +58,11 @@ run `host-steam start` first.
 
 ## 3. In-Wine Steam
 
-**You need:** the Windows Steam runtime installed. If you haven't set it up yet:
+**You need:** the Steam-Wine installed. If you haven't set it up yet:
 
 ```bash
-aurelia config steam-runtime-runner experimental   # tested with Proton Experimental
-aurelia steam-runtime install
+aurelia config steam-wine-runner experimental   # tested with Proton Experimental
+aurelia steam-wine install
 ```
 
 The runtime belongs to Aurelia, so headless mode swaps files inside its Steam folder directly.
@@ -76,28 +76,28 @@ Aurelia keeps Valve's originals next to them:
 **Try it:**
 
 ```bash
-aurelia steam-runtime start   # returns once Steam is signed in
-aurelia steam-runtime stop
+aurelia steam-wine start   # returns once Steam is signed in
+aurelia steam-wine stop
 ```
 
 **Play a game through it:**
 
 ```bash
-aurelia play <APP_ID> --steam-mode runtime
+aurelia play <APP_ID> --steam-mode wine
 ```
 
 **Tray icon.** In headless mode the in-Wine Steam's tray icon is hidden, because clicking it
 would open a UI that isn't there. To change this:
 
 ```bash
-aurelia steam-runtime tray hide   # always hide
-aurelia steam-runtime tray show   # always show
-aurelia steam-runtime tray auto   # default: hide only when headless
+aurelia steam-wine tray hide   # always hide
+aurelia steam-wine tray show   # always show
+aurelia steam-wine tray auto   # default: hide only when headless
 ```
 
 A change takes effect the next time the in-Wine Steam starts.
 
-**Signing in with Valve's UI.** `aurelia steam-runtime login` still opens Valve's full UI. It
+**Signing in with Valve's UI.** `aurelia steam-wine login` still opens Valve's full UI. It
 puts the original files back first.
 
 ## 4. Windows
@@ -165,7 +165,7 @@ the setting.
 | In-Wine Steam | Aurelia swaps `steamwebhelper.exe` and `steamui/index.html` in its own prefix and keeps Valve's originals beside them. |
 | Steam on Windows | The same file swap in your Steam folder. While swapped, Steam starts with `-noverifyfiles` so it doesn't restore them. |
 
-- **When it applies:** when Aurelia starts Steam (`host-steam start`, `steam-runtime start`,
+- **When it applies:** when Aurelia starts Steam (`host-steam start`, `steam-wine start`,
   `play --steam`). A Steam that's already running keeps its mode.
 - **Turning it off:** Valve's files are restored the next time Aurelia starts that Steam.
 - **Sign-in:** the stand-in page signs Steam in with your Aurelia login, also for the in-Wine
@@ -205,12 +205,12 @@ The host Steam: your normal Linux Steam, or Steam on Windows.
 | `start` | Starts Steam in the background (`-silent`), headless when enabled, and waits until it's signed in: up to 90 s headless, 30 s otherwise. If Steam is already running, it's left as it is. |
 | `stop` | Shuts Steam down (`steam -shutdown`) and waits up to 30 s for it to exit. Does nothing if it isn't running. |
 
-### `steam-runtime start` / `stop` / `tray`
+### `steam-wine start` / `stop` / `tray`
 
 ```text
-aurelia steam-runtime start [--json]
-aurelia steam-runtime stop  [--json]
-aurelia steam-runtime tray  [auto|show|hide] [--json]
+aurelia steam-wine start [--json]
+aurelia steam-wine stop  [--json]
+aurelia steam-wine tray  [auto|show|hide] [--json]
 ```
 
 The in-Wine Steam.
@@ -237,6 +237,6 @@ warning when that happens, which you can see with `-v`.
 | `this build has no CEF wrapper` | This Aurelia was built without mingw (in-Wine only). | Use a release build, or install `mingw-w64-gcc` and rebuild |
 | `It has not signed in yet` | Steam didn't sign in within 90 s. | Run `aurelia login` again, then retry |
 
-If the in-Wine Steam closes right after it starts, check that `steam_runtime_runner` is set
+If the in-Wine Steam closes right after it starts, check that `steam_wine_runner` is set
 to Proton Experimental. Valve's Windows Steam client has failed to start under some
 GE-Proton builds.
