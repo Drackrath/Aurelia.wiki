@@ -9,7 +9,7 @@ These commands require an active session.
 Download and install a game.
 
 ```text
-aurelia install <APP_ID> [-p <windows|linux>] [--library <PATH>] [--language <NAME>] [--dry-run] [--restart-steam]
+aurelia install <APP_ID> [-p <windows|linux>] [--library <PATH>] [--language <NAME>] [--steam-deck] [--dry-run] [--restart-steam]
 ```
 
 | Option | Description |
@@ -17,6 +17,7 @@ aurelia install <APP_ID> [-p <windows|linux>] [--library <PATH>] [--language <NA
 | `-p, --platform <windows\|linux>` | Depot platform to install. Auto-detected if omitted. |
 | `-l, --library <PATH>` | Steam library folder (drive/location) to install into: a library root containing a `steamapps` directory, as listed by [`aurelia libraries`](#libraries). Defaults to the configured `steam_library_path`. |
 | `--language <NAME>` | Steam language to install, e.g. `german` (see [Language](#language) below). Defaults to the language Steam or Aurelia is set to, else English. |
+| `--steam-deck` | Also install the depots Steam installs only on a Steam Deck (see [Steam Deck depots](#steam-deck-depots) below). |
 | `-d, --dry-run` | Don't install. Just report the estimated download and on-disk size and the languages the game offers. |
 | `-r, --restart-steam` | Stop Steam around the install and restart it afterward. For a DLC, so the running client picks up the change (without it, it only warns). On Linux, also for either build of a game that ships both Windows and Linux builds, so Aurelia can set or remove its Steam Play tool (see [Dual-platform games](#dual-platform-games)). Without it, those installs refuse to run while Steam is open. |
 
@@ -52,13 +53,31 @@ With `--dry-run`, nothing is downloaded. Aurelia prints the estimated **download
 derived from PICS depot metadata, and the languages the game offers. With `--json` it emits
 `{ "app_id", "platform", "download_size", "disk_size", "depot_count", "languages",
 "default_language", "installed_language" }` (sizes in bytes), useful for an install dialog.
-For a game the estimate covers its own depots (DLC depots are excluded). For a DLC app id it
+For a game the estimate covers its own depots (DLC depots and [Steam Deck depots](#steam-deck-depots) are excluded). For a DLC app id it
 covers the depots that DLC installs. A dry run also works for a game
 that is already installed. Pass `--platform` to get the list for the installed build.
 
 ```bash
 aurelia install 1245620 --dry-run
 aurelia install 1245620 --dry-run --json
+```
+
+### Steam Deck depots
+
+Some games ship extra depots that Steam installs only on a Steam Deck (`config/steamdeck = 1`
+in the app info), often a copy of the base depot's files with Deck-specific content.
+`install` skips them by default. Pass `--steam-deck` to install them as well. A
+[resumed](#install-resume) install keeps the choice.
+
+- A Steam Deck depot that is already installed stays installed on a reinstall, update or
+  verify. Installs made before Aurelia skipped these depots keep them until the game is
+  uninstalled and installed again.
+- `--dry-run` and the free-space check leave Steam Deck depots out, even with `--steam-deck`.
+- With `--steam-deck`, `verify` rewrites the files the Deck depot shares with the base depot
+  on every run.
+
+```bash
+aurelia install 252370 --steam-deck
 ```
 
 ### Language
@@ -180,7 +199,7 @@ An install is written to it **before** it downloads anything and removed when it
 | `aborted` | [`install stop`](#install-pause--install-stop). | No. Only by [`install resume`](#install-resume). |
 
 Each entry remembers the options the install was started with (platform, library, whether it
-is a DLC, `--restart-steam`), how far it got, and for `interrupted` entries the last error and
+is a DLC, `--steam-deck`, `--restart-steam`), how far it got, and for `interrupted` entries the last error and
 its type.
 
 ### `install list`
@@ -400,6 +419,9 @@ point at a tool that is no longer installed.
 `update` and `verify` change an existing install only: for a game without an
 `appmanifest_<APP_ID>.acf` they fail with `"type": "not_found"` and point at
 [`install`](#install), or at [`import`](#import) when the files are already on disk.
+
+`update` and `verify` download depots in the order the app info lists them, as Steam does,
+so when two depots ship the same file, the later depot's version is the one left on disk.
 
 `update` and `verify` skip the depots of DLC the account has no licence for, and they keep
 the fields Steam itself wrote into the `appmanifest` (its `UserConfig` block and the DLC tags

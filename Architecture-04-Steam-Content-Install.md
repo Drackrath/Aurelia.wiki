@@ -122,7 +122,7 @@ for each numeric depot key build a `ManifestSelection { app_id, depot_id, manife
 `required` is false for a depot that belongs to a DLC of the app (`dlcappid`), unless the
 DLC itself is what is being installed. Filters applied:
 
-- **Platform**: `should_keep_depot(oslist, platform)` (`src/steam_client/install.rs:430`,
+- **Platform**: `should_keep_depot(oslist, platform)` (`src/steam_client/install.rs:433`,
   defined `src/steam_client/pics.rs:43`): a depot without an `oslist`, or whose `oslist` names
   none of `windows`/`linux`/`macos`, is kept for every platform; otherwise the target platform
   must be listed (`DepotPlatform::in_oslist`). Since v0.4.0 `macos` is a target too.
@@ -133,8 +133,14 @@ DLC itself is what is being installed. Filters applied:
   `config/language` and those of the install language. The install language is
   `language::recorded_language` (`:385`) or, when the game has no depot for the wanted
   language, `english`.
-- **Explicit filter**: optional `filter_depots` allow-list (`src/steam_client/install.rs:435-437`).
-- A depot named in `manifest_overrides` (a downgrade) skips all three filters and uses the
+- **Steam Deck**: `depots::deck_only` (`depots.rs:176`) marks a depot with
+  `config/steamdeck = 1`. It is dropped (`src/steam_client/install.rs:435`) unless
+  `InstallOptions::steam_deck` is set (`install --steam-deck`, kept in the backlog entry for a
+  resume) or the depot is already recorded as installed. `platform_depot_rows`
+  (`src/steam_client/pics.rs:30`) always drops it, so the `--dry-run` estimate and the
+  free-space check leave it out.
+- **Explicit filter**: optional `filter_depots` allow-list (`src/steam_client/install.rs:441-443`).
+- A depot named in `manifest_overrides` (a downgrade) skips all these filters and uses the
   pinned manifest.
 
 `build_id` is read from `depots → branches → public → buildid`
@@ -306,8 +312,9 @@ has.
   but a shared depot whose owner no longer lists manifests still resolves, so the installed
   version stays verifiable.
 - `ResolvedDepots::manifest_ids(branch)` gives the current manifest per depot (falling back
-  to `public`), and `download_selections` (`depots.rs:87`) builds the update/verify
-  selections from it.
+  to `public`), and `download_selections` (`depots.rs:103`) builds the update/verify
+  selections from it, sorted in appinfo order (`:132`) so a later depot's copy of a shared
+  file is written last, as in Steam.
 
 ### Install languages (`language.rs`)
 
