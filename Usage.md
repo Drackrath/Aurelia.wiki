@@ -1,7 +1,8 @@
 # Aurelia CLI Usage
 
-Aurelia is a command-line Steam launcher. It authenticates against Steam, manages
-your library, downloads/verifies games, and launches them, all from the terminal.
+Aurelia is a command-line Steam launcher for Linux, macOS and Windows. It authenticates
+against Steam, manages your library, downloads/verifies games, and launches them, all from
+the terminal.
 
 ```text
 aurelia <COMMAND> [OPTIONS]

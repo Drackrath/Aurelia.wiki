@@ -1,4 +1,4 @@
-Documentation for **[Aurelia](https://github.com/Drackrath/Aurelia)**, the command-line Steam client and launcher for Linux and Windows.
+Documentation for **[Aurelia](https://github.com/Drackrath/Aurelia)**, the command-line Steam client and launcher for Linux, macOS and Windows.
 
 The repository's own [README](https://github.com/Drackrath/Aurelia#readme) covers the pitch, install, and quick start. Everything deeper lives here.
 
