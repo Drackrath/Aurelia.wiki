@@ -70,6 +70,32 @@ aurelia config game <appid> --steam-install host         # one game
 aurelia play <appid> --steam-install host                # one launch
 ```
 
+## Walkthrough: Windows games with Steam-Wine
+
+The stand-in is never copied into Wine. It stays a Linux `.so`; the game's Steam calls reach it
+through Proton's `lsteamclient`. With the stand-in on, In-Wine Steam is **not started**: the game runs
+in the In-Wine Steam prefix only for Steam's files, and the stand-in plus the daemon answer it.
+
+```sh
+aurelia steam-wine install                          # once: the in-Wine Steam prefix
+aurelia login                                       # the daemon needs your Steam session
+aurelia config aureliaworks --path ~/path/to/aureliaworks
+aurelia config aureliaworks on
+aurelia config aureliaworks --steam-install in-wine # auto picks this anyway once installed
+aurelia play <appid>
+```
+
+Things that change the result:
+
+- **Per-game Steam-Wine setting:** keep it on `auto`. An explicit per-game Steam-Wine setting wins,
+  and the game then gets normal Steam-Wine handling instead of the stand-in.
+- **Ticket check:** before launch Aurelia asks Steam for the game's ownership ticket and refuses
+  without one. Games that run without Steam auth need `--no-ticket-check`.
+- **Anti-cheat:** VAC, EasyAntiCheat and BattlEye games are refused unless allowed with `--allow`.
+- **Luxtorpeda:** games set to the Luxtorpeda runner never use the stand-in.
+- **`--steam-install host`** refuses while Valve's Steam client is running; quit it or use `in-wine`.
+- **No In-Wine Steam and `in-wine` chosen:** the launch fails with a hint to run `aurelia steam-wine install`.
+
 ## 5. Optional permissions
 
 Everything that writes to your account is off by default.
