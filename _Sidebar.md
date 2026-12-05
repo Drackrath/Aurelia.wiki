@@ -29,6 +29,7 @@
 - [Steam-Wine setup guide](Steam-Wine)
 - [Headless Steam setup (experimental)](Headless-Steam-Setup)
 - [Headless Steam memory](Headless-Steam-Memory)
+- [[Experimental] aureliaworks](Aureliaworks)
 
 **Maintainers**
 - [Releasing](Releasing)
