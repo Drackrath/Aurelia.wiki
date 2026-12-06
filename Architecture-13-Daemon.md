@@ -208,13 +208,15 @@ rather than the daemon's (see §3.2).
   (`INFLIGHT == 0`) so the next forwarded command auto-spawns a daemon running the new code,
   rather than serving stale code that might reject a newly added subcommand
   (`src/app/daemon/server.rs:63-76`, `src/app/daemon/server.rs:27-42`).
-- **Idle timeout (optional):** with `AURELIA_DAEMON_IDLE_TIMEOUT=<minutes>` (a positive
-  integer; unset, `0` or unparsable disables it) the daemon starts `watch_for_idle`
-  (`src/app/daemon/server.rs:109-126`). Every 30 s it checks `busy()`: a request in flight
+- **Idle timeout (optional):** `watch_for_idle` always runs (`src/app/daemon/server.rs`).
+  Every 30 s it re-reads the timeout via `idle_timeout()`: `AURELIA_DAEMON_IDLE_TIMEOUT`
+  when set (unparsable disables it), else `daemon_idle_timeout_mins` from `config.json`
+  (`aurelia config daemon-idle-timeout`); `0` means off, so config changes apply to a
+  running daemon. With a timeout it checks `busy()`: a request in flight
   (`INFLIGHT > 0`), an entry in `active_installs()`, or a game in the running registry
   (`running::list()`). While busy it refreshes `LAST_ACTIVITY`, as does every
   `InflightGuard` on creation and drop. Once nothing is busy and `LAST_ACTIVITY` is at
-  least the timeout old (`idle_expired`), the daemon exits. The next command auto-spawns
+  least the timeout old (`idle_expired`), the daemon drains and exits. The next command auto-spawns
   a fresh one.
 - **Shutdown:** both watchers exit through `shut_down()` (`src/app/daemon/server.rs:79-83`),
   which deletes the version marker and the socket (`transport::remove_endpoint`) before
@@ -256,8 +258,7 @@ loops accepting connections and spawning a `handle(stream)` task per connection:
   (no client is attached).
 - `tokio::spawn(state.liveness_loop())`: keep it alive (probe + reconnect, see §3.4).
 - `tokio::spawn(watch_for_upgrade(...))`: self-restart on binary change.
-- `tokio::spawn(watch_for_idle(timeout))`: only when `AURELIA_DAEMON_IDLE_TIMEOUT` is set
-  (see §2.5).
+- `tokio::spawn(watch_for_idle())`: re-reads the idle timeout every 30 s (see §2.5).
 
 ### 3.2 Handling one forwarded command (`handle`, `src/app/daemon/server.rs:367-437`)
 
@@ -414,7 +415,7 @@ The connection is split into read/write halves with the writer behind an
 | `transport::{connect, Listener, endpoint}` | `src/app/daemon/transport.rs:9`, `:290` | IPC endpoint |
 | `transport::{config_dir_tag, config_tag_for, unix_endpoint_for, canonical}` | `src/app/daemon/transport.rs:14-58` | Per-config-dir endpoint naming |
 | `transport::{location_trusted, remove_endpoint}`, `ensure_private_dir`, `dir_is_private` | `src/app/daemon/transport.rs:73`, `:68`, `:115`, `:109` | Unix endpoint lockdown |
-| `idle_timeout()` / `watch_for_idle()` / `busy()` | `src/app/daemon/server.rs:86,109,100` | `AURELIA_DAEMON_IDLE_TIMEOUT` handling |
+| `idle_timeout()` / `watch_for_idle()` / `busy()` | `src/app/daemon/server.rs:86,109,100` | Idle timeout from env or `daemon_idle_timeout_mins` |
 | `client::Forwarded` | `src/app/daemon/client.rs:17` | `Done(code)` / `OutputClosed` / `Unavailable` |
 | `C_HEADER…C_EXIT` channel constants | `src/app/daemon/proto.rs:16-22` | Frame channels |
 

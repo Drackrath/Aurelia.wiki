@@ -20,6 +20,7 @@ value when run without one, and every subcommand honors `--json`.
 | [`install-resume`](#config-install-resume) | Whether the daemon resumes interrupted installs. | `manual` |
 | [`platform-switch-install`](#config-platform-switch-install) | When a game switched to another platform downloads that build (Linux). | `play` |
 | [`download-limit`](#config-download-limit) | Global download limit in kbit/s. | `off` (no limit) |
+| [`daemon-idle-timeout`](#config-daemon-idle-timeout) | Minutes the session daemon may sit idle before it exits. | `off` |
 | [`shader-precache`](#config-shader-precache) | Vulkan shader pre-caching before `play` (Linux). | `auto` |
 | [`hide-uninstalled-launch-options`](#config-hide-uninstalled-launch-options) | Whether `launch-options` hides entries that aren't installed. | `on` |
 | [`anticheat-auto-install`](#config-anticheat-auto-install) | Whether `play` installs a missing Proton anti-cheat runtime. | `on` |
@@ -277,6 +278,27 @@ install while it runs. The text output shows the limit in both units, e.g.
 aurelia config download-limit            # print the current limit
 aurelia config download-limit 80000      # cap downloads at 80000 kbit/s (10 MB/s)
 aurelia config download-limit off        # no limit
+```
+
+## `config daemon-idle-timeout`
+
+View or set how many **idle minutes** the [session daemon](Usage-Session-Daemon) waits
+before it exits. Idle means no command has used it and no install, move or game is running.
+The next command starts a fresh daemon, which logs on to Steam again. `0` or `off` (also
+`none`, `never`) keeps the daemon running until `aurelia daemon stop`, which is the default.
+
+```text
+aurelia config daemon-idle-timeout [<MINUTES>|off] [--json]
+```
+
+A running daemon picks up a change within a minute. If `AURELIA_DAEMON_IDLE_TIMEOUT` is set
+in the daemon's environment, it overrides this setting. The `--json` output is
+`{ "daemon_idle_timeout_mins": <n> }` (`0` = off).
+
+```bash
+aurelia config daemon-idle-timeout          # print the current timeout
+aurelia config daemon-idle-timeout 30       # exit after 30 idle minutes
+aurelia config daemon-idle-timeout off      # never exit on idle
 ```
 
 ## `config shader-precache`

@@ -60,11 +60,12 @@ easily. The daemon collapses that to a **single logon per daemon lifetime**.
   one-off logon), bypassing the daemon entirely. `AURELIA_NO_SPAWN=1` still uses a running
   daemon but never starts one: with none running, the command runs standalone. It is meant
   for a driver that starts and stops the daemon itself.
-- **Idle timeout.** The daemon keeps running until `aurelia daemon stop`. Set
-  **`AURELIA_DAEMON_IDLE_TIMEOUT`** to a number of minutes in the daemon's environment (an
-  auto-started daemon inherits it from the command that started it) to let it exit once no
-  command has used it for that long and no install or game is running. The next command
-  starts a new daemon, which logs on to Steam again. Unset or `0` means no timeout.
+- **Idle timeout.** The daemon keeps running until `aurelia daemon stop`. Run
+  [`aurelia config daemon-idle-timeout <minutes>`](Usage-Configuration#config-daemon-idle-timeout)
+  to let it exit once no command has used it for that long and no install, move or game is
+  running. The next command starts a new daemon, which logs on to Steam again. `0` or `off`
+  (the default) means no timeout. A running daemon picks up a change within a minute.
+  `AURELIA_DAEMON_IDLE_TIMEOUT=<minutes>` in the daemon's environment overrides the setting.
 - **Logs follow the caller.** Logs a forwarded command produces are sent back to its
   terminal at the caller's `-v` level, not the daemon's. A verbose `play` also receives the
   daemon's own background activity (reconnects, heartbeats, liveness probes), prefixed
