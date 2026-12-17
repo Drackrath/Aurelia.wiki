@@ -17,6 +17,21 @@ played). If neither confirms a licence, `play` refuses with error type `access_d
 nothing is updated or spawned. Files on disk, such as an appmanifest's `LastOwner`, are never
 taken as proof of a licence.
 
+**Steam by default for Steamworks games.** When you pass neither `--steam` nor
+`--steam-mode`, `play` looks in the install folder for the Steamworks API
+(`steam_api.dll`, `steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`) and for an
+executable wrapped in SteamStub DRM. Such games usually quit or fail to start without a
+running Steam client, so `play` launches them as with `--steam` when the host Steam client
+is installed, and says so:
+
+```text
+Steam: Example Game uses the Steamworks API; starting Steam for it (`--steam-mode none` launches without)
+```
+
+This doesn't depend on whether Steam is already running. Pass `--steam-mode none` to launch
+one of these games without Steam. Without a host Steam install, the game runs standalone
+with a warning that it may need the Steam client.
+
 ```text
 aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] [-n | -u] [--umu-run <PATH>] [--umu-env <KEY=VALUE>]...
              [-x <PATH> | -X] [--launch-option <ID>] [-N] [-k] [-L <SECS>]
@@ -26,7 +41,7 @@ aurelia play <APP_ID> [-p <PROTON>] [-w] [-s] [-t <PLATFORM>] [-m <STEAM_MODE>] 
 | --- | --- |
 | `-p, --proton <PROTON>` | Force a specific Proton/Wine runner (Linux only). Implies a Windows target. |
 | `-w, --windows` | Run the Windows executable directly with no Proton/Wine layer. **Windows hosts only**: rejected on Linux, where a Windows `.exe` can't be run natively. |
-| `-s, --steam` | Launch with real Steam integration so Steamworks/DRM work. Prefers the host Steam client (Proton's `lsteamclient` bridge, started silently if not running). When no host Steam is installed it falls back to the [Steam-Wine](Usage-Steam-Wine) inside Wine. Without it, the game runs standalone. Implied for Family-Shared games, which require Steam to authorise the borrowed licence. The host-vs-in-Wine choice is configurable, see [`config steam-wine-policy`](Usage-Steam-Wine). |
+| `-s, --steam` | Launch with real Steam integration so Steamworks/DRM work. Prefers the host Steam client (Proton's `lsteamclient` bridge, started silently if not running). When no host Steam is installed it falls back to the [Steam-Wine](Usage-Steam-Wine) inside Wine. Without it, the game runs standalone, unless it ships Steamworks (see above). Implied for Family-Shared games, which require Steam to authorise the borrowed licence. The host-vs-in-Wine choice is configurable, see [`config steam-wine-policy`](Usage-Steam-Wine). |
 | `-t, --platform <PLATFORM>` | Run this installed build for this launch: `linux` (native) or `windows` (via Proton on Linux, via the in-Wine Steam on macOS), overriding auto-detection and the [per-game platform](#per-game-platform). See [`launch-targets`](#launch-targets). `linux` can't be combined with `--proton`. `windows` for a game with no Windows build installed fails with error type `build_not_installed` (exit code 88) instead of falling back to the Linux build. |
 | `-m, --steam-mode <STEAM_MODE>` | Steam integration for a Windows build, for this launch only: `wine` (Steam-Wine client), `host` (bridge to host Steam) or `none` (standalone). Overrides the configured [Steam-Wine policy](Usage-Steam-Wine#steam-integration-policy). `host` implies `--steam`, `none` turns it off. On macOS only `runtime` is accepted. |
 | `-n, --native-engine` | Route this launch through the [luxtorpeda](Usage-Luxtorpeda-Plugin) native-engine plugin (Linux only). Installs the plugin on first use. Conflicts with `--proton`/`--windows`. |
@@ -245,6 +260,26 @@ lines, where `state` is `installing`, `progress` (with `bytes_downloaded`, `tota
 `percent`), `installed`, `install_failed` (with `error`) or `applied`. Frontends can check
 for the `play.linux_runtime` feature in [`capabilities`](Usage-Global-Behavior#capabilities).
 
+When a Windows build runs through Wine without a container, or a native game's runtime is
+missing, `play` says so on stderr, for example
+`Running on the host, not in a Steam Linux Runtime container: the runner is not a Proton build`.
+With `--json` that is `{"event":"linux_runtime","state":"host","reason":…,"message":…}`,
+where `reason` is one of:
+
+| `reason` | Why |
+| --- | --- |
+| `disabled` | `config linux-runtime off`, or `config game --linux-runtime none`. |
+| `runner-not-proton` | The runner is a plain Wine build, not Proton. |
+| `no-toolmanifest` | The Proton build names no Steam runtime in its `toolmanifest.vdf`. |
+| `not-installed` | The runtime is missing and couldn't be installed. |
+
+**Host libraries.** On the host, Wine and Proton use the system's libraries instead of the
+container's. Install the 32- and 64-bit FreeType, GnuTLS, Vulkan loader and OpenGL
+libraries, or errors such as missing FreeType or GnuTLS appear at launch. Distribution
+packages that build Aurelia without the runtime containers (for example nixpkgs outside an
+FHS environment) should provide them. `aurelia doctor` reports
+whether the sniper runtime is installed and turned on.
+
 Turn containers off with [`config linux-runtime off`](Usage-Configuration#config-linux-runtime),
 stop the downloads with
 [`config linux-runtime-auto-install off`](Usage-Configuration#config-linux-runtime-auto-install),
@@ -306,6 +341,10 @@ aurelia launch-targets <APP_ID> [-s] [--json]
 | Option | Description |
 | --- | --- |
 | `-s, --steam` | Compute the default as for `play --steam`. |
+
+The default matches plain `play`: the same [licence check](#play) runs first, and a game
+that ships Steamworks or SteamStub defaults to a host-Steam target when host Steam is
+installed (`windows-host`, or `linux-host` for a native build).
 
 Targets are `linux`, `macos`, `windows-wine`, `windows-host` and `windows-standalone`. A
 target that can't run yet names what it needs (`build`, `steam-wine` or `host-steam`).
