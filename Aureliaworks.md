@@ -168,6 +168,8 @@ Add `-v` to also see Aurelia's launch logs and the game's own output.
 
 ## Limits
 
+How the answers compare with Valve's client: [test results](Aureliaworks-Conformance).
+
 - Multiplayer may not connect: there is no Steam Datagram Relay, so P2P works only over direct or ICE paths.
 - Workshop content and preview uploads are not supported.
 - `ResetAllStats` always fails, so a game cannot wipe the account's stats.

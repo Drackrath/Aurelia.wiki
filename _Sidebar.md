@@ -30,6 +30,7 @@
 - [Headless Steam setup (experimental)](Headless-Steam-Setup)
 - [Headless Steam memory](Headless-Steam-Memory)
 - [[Experimental] aureliaworks](Aureliaworks)
+  - [Compared with Valve's client](Aureliaworks-Conformance)
 
 **Maintainers**
 - [Releasing](Releasing)
