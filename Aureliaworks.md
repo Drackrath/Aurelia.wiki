@@ -144,17 +144,22 @@ a warning, and only games on current SDKs get the stand-in.
 - If the game fails to start, the old registry values stay until the next launch.
 - Not yet tested under real Wine.
 
-## 5. Optional permissions
+## 5. Permissions
 
-Everything that writes to your account is off by default.
+These are on by default. Games expect them to work, so turning one off can make games unstable or lose progress; Aurelia warns about it at every launch.
 
-| Option | Lets games |
+| Option | When off |
 |---|---|
-| `--stats-writes on` | store stats and unlock achievements |
-| `--cloud-write on` | write and delete Steam Cloud files (uploaded by the after-exit Cloud sync; asks for confirmation) |
-| `--workshop-publish on` | create Workshop items and change their title, description, visibility and tags |
+| `--ticket-check off` | games launch without asking Steam for an ownership ticket first. For one launch: `aurelia play <appid> --no-ticket-check`. |
+| `--stats-writes off` | games cannot store stats or unlock achievements |
+| `--cloud-write off` | games cannot write or delete Steam Cloud files |
+| `--workshop-publish off` | games cannot create or change Workshop items |
+
+Anti-cheat games are refused unless you allow them:
+
+| Option | Effect |
+|---|---|
 | `--allow <appid>` / `--disallow <appid>` | use the stand-in in a VAC, EasyAntiCheat or BattlEye game. **Anti-cheat may ban the real account.** |
-| `--ticket-check off` | launch without asking Steam for an ownership ticket first (default on). For one launch: `aurelia play <appid> --no-ticket-check`. |
 
 ## 6. Logs
 
